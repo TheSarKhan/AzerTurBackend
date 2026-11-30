@@ -1,0 +1,412 @@
+package online.aztrip.identity;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import online.aztrip.audit.AuditService;
+import online.aztrip.common.ApiException;
+import online.aztrip.common.AppProperties;
+import online.aztrip.common.ClientInfo;
+import online.aztrip.common.Crypto;
+import online.aztrip.common.Ids;
+import online.aztrip.common.Text;
+import online.aztrip.identity.AuthDtos.*;
+import online.aztrip.notification.EmailService;
+import online.aztrip.security.JwtService;
+import online.aztrip.security.PrincipalLoader;
+import online.aztrip.security.PrincipalSnapshot;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class AuthService {
+  private final JdbcClient jdbc;
+  private final PasswordEncoder encoder;
+  private final JwtService jwt;
+  private final AppProperties props;
+  private final PrincipalLoader loader;
+  private final EmailService email;
+  private final AuditService audit;
+  private final MfaService mfa;
+  private final Crypto crypto;
+
+  /** Valid bcrypt hash of a random value, compared when the account does not exist to keep timing uniform. */
+  private String dummyHash;
+
+  @jakarta.annotation.PostConstruct
+  void init() {
+    dummyHash = encoder.encode(Crypto.randomToken(12));
+  }
+
+  private record UserRow(
+      UUID id, String email, String fullName, String phone, String passwordHash, UserType type, String status, String locale,
+      Instant emailVerifiedAt, int failed, Instant lockedUntil, boolean mfaEnabled, String mfaSecretEnc) {}
+
+  private static UserRow mapUser(ResultSet rs, int n) throws SQLException {
+    var locked = rs.getTimestamp("locked_until");
+    var verified = rs.getTimestamp("email_verified_at");
+    return new UserRow(
+        rs.getObject("id", UUID.class), rs.getString("email"), rs.getString("full_name"), rs.getString("phone"),
+        rs.getString("password_hash"), UserType.valueOf(rs.getString("user_type")), rs.getString("status"), rs.getString("locale"),
+        verified == null ? null : verified.toInstant(), rs.getInt("failed_login_attempts"),
+        locked == null ? null : locked.toInstant(), rs.getBoolean("mfa_enabled"), rs.getString("mfa_secret_enc"));
+  }
+
+  private Optional<UserRow> findByEmail(String email, UserType type) {
+    return jdbc.sql("SELECT * FROM users WHERE lower(email) = :e AND user_type = :t")
+        .param("e", Text.email(email)).param("t", type.name()).query(AuthService::mapUser).optional();
+  }
+
+  private UserRow requireUser(UUID id) {
+    return jdbc.sql("SELECT * FROM users WHERE id = :id").param("id", id).query(AuthService::mapUser).optional()
+        .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "İstifadəçi tapılmadı"));
+  }
+
+  static void validatePassword(String password) {
+    boolean letter = password.chars().anyMatch(Character::isLetter);
+    boolean digit = password.chars().anyMatch(Character::isDigit);
+    if (password.length() < 8 || !letter || !digit)
+      throw ApiException.invalid("password", "WEAK_PASSWORD", "Parol ən azı 8 simvol olmalı, həm hərf, həm rəqəm ehtiva etməlidir");
+    if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72)
+      throw ApiException.invalid("password", "WEAK_PASSWORD", "Parol çox uzundur");
+  }
+
+  /** Creates a user row. Callers decide the status and which follow-up (tokens, membership) is needed. */
+  @Transactional
+  public UUID createUser(String emailValue, String fullName, String phone, String password, UserType type, String status) {
+    String e = Text.email(emailValue);
+    if (findByEmail(e, type).isPresent())
+      throw ApiException.conflict("EMAIL_TAKEN", "Bu e-poçt ünvanı artıq qeydiyyatdadır");
+    if (password != null) validatePassword(password);
+    UUID id = Ids.next();
+    jdbc.sql(
+            """
+            INSERT INTO users (id, email, phone, password_hash, full_name, user_type, status, password_changed_at)
+            VALUES (:id, :email, :phone, :hash, :name, :type, :status, :changed)
+            """)
+        .param("id", id).param("email", e).param("phone", Text.phone(phone))
+        .param("hash", password == null ? null : encoder.encode(password)).param("changed", password == null ? null : java.sql.Timestamp.from(Instant.now()))
+        .param("name", fullName.trim()).param("type", type.name()).param("status", status)
+        .update();
+    return id;
+  }
+
+  @Transactional
+  public AuthResponse registerCustomer(RegisterRequest r, ClientInfo client) {
+    UUID id = createUser(r.email(), r.fullName(), r.phone(), r.password(), UserType.CUSTOMER, "ACTIVE");
+    sendVerification(id, UserType.CUSTOMER, Text.email(r.email()));
+    audit.log("auth.register", "USER", id, null, "CUSTOMER");
+    return issue(requireUser(id), null, null, Ids.next(), client);
+  }
+
+  @Transactional
+  public void sendVerification(UUID userId, UserType type, String to) {
+    String token = Crypto.randomToken(32);
+    jdbc.sql("UPDATE user_tokens SET used_at = now() WHERE user_id = :u AND kind = 'EMAIL_VERIFY' AND used_at IS NULL").param("u", userId).update();
+    jdbc.sql("INSERT INTO user_tokens (id, user_id, kind, token_hash, expires_at) VALUES (:id, :u, 'EMAIL_VERIFY', :h, :exp)")
+        .param("id", Ids.next()).param("u", userId).param("h", Crypto.sha256(token))
+        .param("exp", java.sql.Timestamp.from(Instant.now().plus(Duration.ofDays(2)))).update();
+    email.queue(to, "AzTrip: e-poçtunuzu təsdiqləyin",
+        "Salam,\n\nE-poçt ünvanınızı təsdiqləmək üçün keçidə daxil olun:\n" + baseUrl(type) + "/auth/verify-email?token=" + token
+            + "\n\nKeçid 48 saat etibarlıdır. Bu sorğunu siz etməmisinizsə, məktuba məhəl qoymayın.");
+  }
+
+  private String baseUrl(UserType type) {
+    return switch (type) {
+      case CUSTOMER -> props.getUrls().getMarketplace();
+      case BUSINESS -> props.getUrls().getBusiness();
+      case ADMIN -> props.getUrls().getAdmin();
+    };
+  }
+
+  @Transactional
+  public void verifyEmail(String token) {
+    var row = jdbc.sql("SELECT id, user_id FROM user_tokens WHERE token_hash = :h AND kind = 'EMAIL_VERIFY' AND used_at IS NULL AND expires_at > now()")
+        .param("h", Crypto.sha256(token)).query((rs, n) -> new UUID[] {rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class)}).optional()
+        .orElseThrow(() -> ApiException.badRequest("INVALID_TOKEN", "Keçid etibarsızdır və ya müddəti bitib"));
+    jdbc.sql("UPDATE user_tokens SET used_at = now() WHERE id = :id").param("id", row[0]).update();
+    jdbc.sql("UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), status = CASE WHEN status = 'PENDING_VERIFICATION' THEN 'ACTIVE' ELSE status END, updated_at = now() WHERE id = :id")
+        .param("id", row[1]).update();
+    audit.log("auth.email_verified", "USER", row[1], null, null);
+  }
+
+  @Transactional
+  public void resendVerification(UUID userId) {
+    UserRow u = requireUser(userId);
+    if (u.emailVerifiedAt() != null) return;
+    sendVerification(u.id(), u.type(), u.email());
+  }
+
+  @Transactional(noRollbackFor = ApiException.class)
+  public AuthResponse login(UserType type, LoginRequest r, ClientInfo client) {
+    Optional<UserRow> found = findByEmail(r.email(), type);
+    if (found.isEmpty()) {
+      encoder.matches(r.password(), dummyHash);
+      throw ApiException.unauthorized("INVALID_CREDENTIALS", "E-poçt və ya parol yanlışdır");
+    }
+    UserRow u = found.get();
+    if (u.lockedUntil() != null && u.lockedUntil().isAfter(Instant.now()))
+      throw ApiException.unauthorized("ACCOUNT_LOCKED", "Hesab müvəqqəti bloklanıb, bir az sonra yenidən cəhd edin");
+    if (u.passwordHash() == null || !encoder.matches(r.password(), u.passwordHash())) {
+      registerFailure(u);
+      throw ApiException.unauthorized("INVALID_CREDENTIALS", "E-poçt və ya parol yanlışdır");
+    }
+    if ("DISABLED".equals(u.status())) throw ApiException.unauthorized("ACCOUNT_DISABLED", "Hesab deaktiv edilib");
+    if (u.mfaEnabled()) {
+      if (r.mfaCode() == null || r.mfaCode().isBlank()) throw ApiException.unauthorized("MFA_REQUIRED", "İki mərhələli doğrulama kodu tələb olunur");
+      if (!mfa.verify(crypto.decrypt(u.mfaSecretEnc()), r.mfaCode().trim())) {
+        registerFailure(u);
+        throw ApiException.unauthorized("INVALID_MFA", "Doğrulama kodu yanlışdır");
+      }
+    }
+    jdbc.sql("UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = now() WHERE id = :id").param("id", u.id()).update();
+    AuthResponse response = switch (type) {
+      case CUSTOMER -> issue(u, null, null, Ids.next(), client);
+      case BUSINESS -> {
+        List<CompanyInfo> companies = companiesOf(u.id());
+        if (companies.isEmpty()) throw ApiException.forbidden("NO_COMPANY", "Bu hesab heç bir şirkətə bağlı deyil");
+        CompanyInfo chosen = r.companyId() == null ? companies.get(0)
+            : companies.stream().filter(c -> c.id().equals(r.companyId())).findFirst()
+                .orElseThrow(() -> ApiException.forbidden("COMPANY_NOT_ALLOWED", "Bu şirkətə giriş icazəsi yoxdur"));
+        yield issue(u, chosen.id(), chosen.memberId(), Ids.next(), client);
+      }
+      case ADMIN -> {
+        jdbc.sql("SELECT 1 FROM platform_admins WHERE user_id = :u AND status = 'ACTIVE'").param("u", u.id()).query(Integer.class).optional()
+            .orElseThrow(() -> ApiException.forbidden("NOT_ADMIN", "Admin icazəsi yoxdur"));
+        yield issue(u, null, null, Ids.next(), client);
+      }
+    };
+    audit.log("auth.login", "USER", u.id(), response.me().company() == null ? null : response.me().company().id(), type.name());
+    return response;
+  }
+
+  private void registerFailure(UserRow u) {
+    int failed = u.failed() + 1;
+    boolean lock = failed >= props.getSecurity().getMaxFailedLogins();
+    jdbc.sql("UPDATE users SET failed_login_attempts = :f, locked_until = :l WHERE id = :id")
+        .param("f", lock ? 0 : failed)
+        .param("l", lock ? java.sql.Timestamp.from(Instant.now().plus(Duration.ofMinutes(props.getSecurity().getLockoutMinutes()))) : null)
+        .param("id", u.id()).update();
+    audit.logIndependent(lock ? "auth.locked" : "auth.login_failed", "USER", u.id(), null, null, u.id());
+  }
+
+  List<CompanyInfo> companiesOf(UUID userId) {
+    return jdbc.sql(
+            """
+            SELECT c.id, m.id AS member_id, c.brand_name, c.slug, c.status, r.code AS role
+            FROM company_members m
+            JOIN companies c ON c.id = m.company_id AND c.status <> 'DEACTIVATED'
+            JOIN roles r ON r.id = m.role_id
+            WHERE m.user_id = :u AND m.status = 'ACTIVE'
+            ORDER BY m.joined_at NULLS LAST, m.created_at
+            """)
+        .param("u", userId)
+        .query((rs, n) -> new CompanyInfo(rs.getObject("id", UUID.class), rs.getObject("member_id", UUID.class), rs.getString("brand_name"),
+            rs.getString("slug"), rs.getString("status"), rs.getString("role")))
+        .list();
+  }
+
+  private AuthResponse issue(UserRow u, UUID companyId, UUID memberId, UUID familyId, ClientInfo client) {
+    String refresh = Crypto.randomToken(48);
+    Instant refreshExp = Instant.now().plus(Duration.ofDays(props.getSecurity().getRefreshTokenDays()));
+    jdbc.sql(
+            """
+            INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, company_id, member_id, expires_at, ip, user_agent)
+            VALUES (:id, :u, :f, :h, :c, :m, :exp, :ip, :ua)
+            """)
+        .param("id", Ids.next()).param("u", u.id()).param("f", familyId).param("h", Crypto.sha256(refresh))
+        .param("c", companyId).param("m", memberId).param("exp", java.sql.Timestamp.from(refreshExp))
+        .param("ip", client == null ? null : client.ip()).param("ua", client == null ? null : client.userAgent()).update();
+    JwtService.Issued access = jwt.issue(u.id(), u.type(), companyId, memberId, familyId);
+    return new AuthResponse(access.token(), access.expiresAt(), refresh, refreshExp, me(u, companyId));
+  }
+
+  private MeResponse me(UserRow u, UUID companyId) {
+    List<CompanyInfo> companies = u.type() == UserType.BUSINESS ? companiesOf(u.id()) : List.of();
+    CompanyInfo current = companyId == null ? null : companies.stream().filter(c -> c.id().equals(companyId)).findFirst().orElse(null);
+    List<String> permissions = new ArrayList<>();
+    if (u.type() == UserType.BUSINESS && current != null) {
+      loader.fresh(u.id(), u.type(), current.id(), current.memberId()).ifPresent(s -> permissions.addAll(s.permissions()));
+    } else if (u.type() == UserType.ADMIN) {
+      loader.fresh(u.id(), u.type(), null, null).ifPresent(s -> permissions.addAll(s.permissions()));
+    }
+    permissions.sort(Comparator.naturalOrder());
+    boolean enrollment = u.type() == UserType.ADMIN && props.getSecurity().isAdminMfaRequired() && !u.mfaEnabled();
+    return new MeResponse(new UserInfo(u.id(), u.email(), u.fullName(), u.phone(), u.type().name(), u.locale(), u.emailVerifiedAt() != null, u.mfaEnabled()),
+        current, companies, permissions, enrollment);
+  }
+
+  @Transactional(readOnly = true)
+  public MeResponse me(UUID userId, UUID companyId) {
+    return me(requireUser(userId), companyId);
+  }
+
+  @Transactional(noRollbackFor = ApiException.class)
+  public AuthResponse refresh(UserType type, String token, ClientInfo client) {
+    record Row(UUID id, UUID userId, UUID familyId, UUID companyId, UUID memberId, Instant expires, Instant used, Instant revoked) {}
+    Row row = jdbc.sql("SELECT * FROM refresh_tokens WHERE token_hash = :h FOR UPDATE").param("h", Crypto.sha256(token))
+        .query((rs, n) -> new Row(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class), rs.getObject("family_id", UUID.class),
+            rs.getObject("company_id", UUID.class), rs.getObject("member_id", UUID.class), rs.getTimestamp("expires_at").toInstant(),
+            rs.getTimestamp("used_at") == null ? null : rs.getTimestamp("used_at").toInstant(),
+            rs.getTimestamp("revoked_at") == null ? null : rs.getTimestamp("revoked_at").toInstant()))
+        .optional().orElseThrow(() -> ApiException.unauthorized("INVALID_REFRESH_TOKEN", "Sessiya etibarsızdır"));
+    if (row.used() != null || row.revoked() != null) {
+      // A rotated token presented again means it leaked: end the whole session family.
+      jdbc.sql("UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = :f AND revoked_at IS NULL").param("f", row.familyId()).update();
+      audit.logIndependent("auth.refresh_reuse", "USER", row.userId(), row.companyId(), null, row.userId());
+      throw ApiException.unauthorized("INVALID_REFRESH_TOKEN", "Sessiya etibarsızdır");
+    }
+    if (row.expires().isBefore(Instant.now())) throw ApiException.unauthorized("INVALID_REFRESH_TOKEN", "Sessiya müddəti bitib");
+    UserRow u = requireUser(row.userId());
+    if (u.type() != type || "DISABLED".equals(u.status())) throw ApiException.unauthorized("INVALID_REFRESH_TOKEN", "Sessiya etibarsızdır");
+    if (loader.fresh(u.id(), u.type(), row.companyId(), row.memberId()).isEmpty())
+      throw ApiException.unauthorized("INVALID_REFRESH_TOKEN", "Sessiya etibarsızdır");
+    jdbc.sql("UPDATE refresh_tokens SET used_at = now() WHERE id = :id").param("id", row.id()).update();
+    return issue(u, row.companyId(), row.memberId(), row.familyId(), client);
+  }
+
+  /** Opens a session right after registration or invitation, without a password round trip. */
+  @Transactional
+  public AuthResponse startSession(UUID userId, UUID companyId, UUID memberId, ClientInfo client) {
+    return issue(requireUser(userId), companyId, memberId, Ids.next(), client);
+  }
+
+  @Transactional
+  public AuthResponse switchCompany(UUID userId, UUID companyId, ClientInfo client) {
+    UserRow u = requireUser(userId);
+    CompanyInfo target = companiesOf(userId).stream().filter(c -> c.id().equals(companyId)).findFirst()
+        .orElseThrow(() -> ApiException.forbidden("COMPANY_NOT_ALLOWED", "Bu şirkətə giriş icazəsi yoxdur"));
+    return issue(u, target.id(), target.memberId(), Ids.next(), client);
+  }
+
+  @Transactional
+  public void logout(String refreshToken) {
+    jdbc.sql(
+            "UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = (SELECT family_id FROM refresh_tokens WHERE token_hash = :h) AND revoked_at IS NULL")
+        .param("h", Crypto.sha256(refreshToken)).update();
+  }
+
+  @Transactional
+  public void logoutAll(UUID userId) {
+    jdbc.sql("UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = :u AND revoked_at IS NULL").param("u", userId).update();
+    loader.evictUser(userId);
+  }
+
+  @Transactional
+  public void forgotPassword(UserType type, String emailValue) {
+    findByEmail(emailValue, type).filter(u -> !"DISABLED".equals(u.status())).ifPresent(u -> {
+      String token = Crypto.randomToken(32);
+      jdbc.sql("INSERT INTO user_tokens (id, user_id, kind, token_hash, expires_at) VALUES (:id, :u, 'PASSWORD_RESET', :h, :exp)")
+          .param("id", Ids.next()).param("u", u.id()).param("h", Crypto.sha256(token))
+          .param("exp", java.sql.Timestamp.from(Instant.now().plus(Duration.ofHours(2)))).update();
+      email.queue(u.email(), "AzTrip: parolun bərpası",
+          "Salam,\n\nParolu yeniləmək üçün keçidə daxil olun:\n" + baseUrl(type) + "/auth/reset-password?token=" + token
+              + "\n\nKeçid 2 saat etibarlıdır. Bu sorğunu siz etməmisinizsə, məktuba məhəl qoymayın.");
+      audit.log("auth.password_reset_requested", "USER", u.id(), null, null);
+    });
+  }
+
+  @Transactional
+  public void resetPassword(String token, String newPassword) {
+    validatePassword(newPassword);
+    var row = jdbc.sql("SELECT id, user_id FROM user_tokens WHERE token_hash = :h AND kind = 'PASSWORD_RESET' AND used_at IS NULL AND expires_at > now() FOR UPDATE")
+        .param("h", Crypto.sha256(token)).query((rs, n) -> new UUID[] {rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class)}).optional()
+        .orElseThrow(() -> ApiException.badRequest("INVALID_TOKEN", "Keçid etibarsızdır və ya müddəti bitib"));
+    jdbc.sql("UPDATE user_tokens SET used_at = now() WHERE id = :id").param("id", row[0]).update();
+    jdbc.sql("UPDATE users SET password_hash = :h, password_changed_at = now(), failed_login_attempts = 0, locked_until = NULL, email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = :id")
+        .param("h", encoder.encode(newPassword)).param("id", row[1]).update();
+    logoutAll(row[1]);
+    audit.log("auth.password_reset", "USER", row[1], null, null);
+  }
+
+  @Transactional
+  public void changePassword(UUID userId, String current, String next) {
+    UserRow u = requireUser(userId);
+    if (u.passwordHash() == null || !encoder.matches(current, u.passwordHash()))
+      throw ApiException.invalid("currentPassword", "INVALID_CREDENTIALS", "Cari parol yanlışdır");
+    validatePassword(next);
+    jdbc.sql("UPDATE users SET password_hash = :h, password_changed_at = now(), updated_at = now() WHERE id = :id")
+        .param("h", encoder.encode(next)).param("id", userId).update();
+    logoutAll(userId);
+    audit.log("auth.password_changed", "USER", userId, null, null);
+  }
+
+  @Transactional
+  public MeResponse updateProfile(UUID userId, UUID companyId, UpdateProfileRequest r) {
+    jdbc.sql("UPDATE users SET full_name = :n, phone = :p, locale = COALESCE(:l, locale), updated_at = now() WHERE id = :id")
+        .param("n", r.fullName().trim()).param("p", Text.phone(r.phone())).param("l", r.locale()).param("id", userId).update();
+    return me(userId, companyId);
+  }
+
+  /** Completes an invitation: sets the password, activates the account and the membership. */
+  @Transactional
+  public AuthResponse acceptInvite(UserType type, AcceptInviteRequest r, ClientInfo client) {
+    validatePassword(r.password());
+    record Row(UUID id, UUID userId, String payload) {}
+    Row row = jdbc.sql("SELECT id, user_id, payload FROM user_tokens WHERE token_hash = :h AND kind = 'INVITE' AND used_at IS NULL AND expires_at > now() FOR UPDATE")
+        .param("h", Crypto.sha256(r.token())).query((rs, n) -> new Row(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class), rs.getString("payload")))
+        .optional().orElseThrow(() -> ApiException.badRequest("INVALID_TOKEN", "Dəvət etibarsızdır və ya müddəti bitib"));
+    UserRow u = requireUser(row.userId());
+    if (u.type() != type) throw ApiException.badRequest("INVALID_TOKEN", "Dəvət etibarsızdır və ya müddəti bitib");
+    jdbc.sql("UPDATE user_tokens SET used_at = now() WHERE id = :id").param("id", row.id()).update();
+    jdbc.sql("UPDATE users SET password_hash = :h, full_name = COALESCE(:n, full_name), status = 'ACTIVE', email_verified_at = COALESCE(email_verified_at, now()), password_changed_at = now(), updated_at = now() WHERE id = :id")
+        .param("h", encoder.encode(r.password())).param("n", Text.blankToNull(r.fullName())).param("id", u.id()).update();
+    if (type == UserType.BUSINESS) {
+      jdbc.sql("UPDATE company_members SET status = 'ACTIVE', joined_at = now(), updated_at = now() WHERE user_id = :u AND status = 'INVITED'").param("u", u.id()).update();
+    } else if (type == UserType.ADMIN) {
+      jdbc.sql("UPDATE platform_admins SET status = 'ACTIVE' WHERE user_id = :u AND status = 'INVITED'").param("u", u.id()).update();
+    }
+    audit.log("auth.invite_accepted", "USER", u.id(), null, type.name());
+    return login(type, new LoginRequest(u.email(), r.password(), null, null), client);
+  }
+
+  /** Creates an invitation token for an already created user and mails the link. */
+  @Transactional
+  public void sendInvite(UUID userId, UserType type, String to, String contextName, String payload) {
+    String token = Crypto.randomToken(32);
+    jdbc.sql("INSERT INTO user_tokens (id, user_id, kind, token_hash, payload, expires_at) VALUES (:id, :u, 'INVITE', :h, :p, :exp)")
+        .param("id", Ids.next()).param("u", userId).param("h", Crypto.sha256(token)).param("p", payload)
+        .param("exp", java.sql.Timestamp.from(Instant.now().plus(Duration.ofDays(7)))).update();
+    email.queue(to, "AzTrip: dəvət", "Salam,\n\n" + contextName + " sizi AzTrip platformasına dəvət edib. Hesabı aktivləşdirmək üçün keçidə daxil olun:\n"
+        + baseUrl(type) + "/auth/accept-invite?token=" + token + "\n\nKeçid 7 gün etibarlıdır.");
+  }
+
+  // ----- MFA -----
+  @Transactional
+  public MfaSetupResponse mfaSetup(UUID userId) {
+    UserRow u = requireUser(userId);
+    if (u.mfaEnabled()) throw ApiException.conflict("MFA_ALREADY_ENABLED", "İki mərhələli doğrulama artıq aktivdir");
+    String secret = mfa.newSecret();
+    jdbc.sql("UPDATE users SET mfa_secret_enc = :s WHERE id = :id").param("s", crypto.encrypt(secret)).param("id", userId).update();
+    return new MfaSetupResponse(secret, mfa.otpAuthUri(u.email(), secret));
+  }
+
+  @Transactional
+  public void mfaEnable(UUID userId, String code) {
+    UserRow u = requireUser(userId);
+    if (u.mfaSecretEnc() == null || !mfa.verify(crypto.decrypt(u.mfaSecretEnc()), code))
+      throw ApiException.invalid("code", "INVALID_MFA", "Doğrulama kodu yanlışdır");
+    jdbc.sql("UPDATE users SET mfa_enabled = true WHERE id = :id").param("id", userId).update();
+    audit.log("auth.mfa_enabled", "USER", userId, null, null);
+  }
+
+  @Transactional
+  public void mfaDisable(UUID userId, String password, String code) {
+    UserRow u = requireUser(userId);
+    if (!u.mfaEnabled()) return;
+    if (u.passwordHash() == null || !encoder.matches(password, u.passwordHash()) || !mfa.verify(crypto.decrypt(u.mfaSecretEnc()), code))
+      throw ApiException.invalid("code", "INVALID_MFA", "Parol və ya kod yanlışdır");
+    jdbc.sql("UPDATE users SET mfa_enabled = false, mfa_secret_enc = NULL WHERE id = :id").param("id", userId).update();
+    audit.log("auth.mfa_disabled", "USER", userId, null, null);
+  }
+}

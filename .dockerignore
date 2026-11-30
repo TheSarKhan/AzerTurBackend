@@ -1,5 +1,4 @@
-node_modules
-.next
+target
 .git
 .env
-target
+data

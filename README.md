@@ -1,63 +1,42 @@
-# AzerTurBackend
+# AzTrip Backend
 
-Java 21 / Spring Boot 4.1 / Maven / PostgreSQL / Flyway / Redis / Spring Security / springdoc Swagger.
+AzTrip marketplace, Business paneli və Super Admin üçün vahid API. Java 21, Spring Boot 4, PostgreSQL 17, Redis, Flyway.
 
-Packages: `catalog`, `quote`, `operations`, `config`, `shared`. Flyway owns the database schema; Hibernate validates it.
+Üç tətbiq (marketplace, business, admin) eyni API-ni istifadə edir; giriş nöqtələri ayrıdır:
 
-## Start
+| İstifadəçi | Prefiks | Giriş |
+|---|---|---|
+| Qonaq və müştəri | `/api/v1/public/**`, `/api/v1/auth/**`, `/api/v1/me/**` | qonaq üçün açıq, hesab üçün JWT |
+| Şirkət (Business) | `/api/v1/business/**` | JWT + şirkət daxili icazələr |
+| Platforma admini | `/api/v1/admin/**` | JWT + platforma icazələri |
+
+OpenAPI: `docs/openapi.json` (işləyən serverdə `OPENAPI_ENABLED=true` ilə `/swagger-ui.html`). Memarlıq və qaydalar üçün [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## İşə salmaq
 
 ```sh
-cp .env.example .env
-# Fill DATABASE_PASSWORD and OPERATIONS_PASSWORD with separate random values.
-# OPERATIONS_PASSWORD must be at least 16 characters.
-docker compose up -d
-```
-
-Or run dependencies in Docker and Java locally:
-
-```sh
+cp .env.example .env          # DATABASE_PASSWORD, JWT_SECRET, FIELD_ENCRYPTION_KEY doldurun
 docker compose up -d postgres redis
-set -a
-. ./.env
-set +a
-./mvnw spring-boot:run
+set -a; . ./.env; set +a
+DATABASE_URL=jdbc:postgresql://localhost:5432/aztrip ./mvnw spring-boot:run
 ```
 
-API: http://localhost:8080. Swagger: http://localhost:8080/swagger-ui.html. OpenAPI: http://localhost:8080/v3/api-docs.
+İlk super admin `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` ilə yalnız platformada admin olmayanda yaradılır.
+Development üçün `SEED_SAMPLE_DATA=true` uydurma şirkətlər və turlar əlavə edir (`owner1..owner5@aztrip.example`, parol `SEED_PASSWORD` və ya `Aztrip12345`); bu yalnız boş bazada işləyir.
 
-Docker publishes services only on loopback. Local Java also binds loopback by default; `SERVER_ADDRESS` can explicitly change this for device development. Compose sets it to `0.0.0.0` inside the container.
-
-## Starter travel catalog
-
-Flyway migration `V29__starter_travel_catalog.sql` adds 25 tours and 96 sample events on the next backend start with either migration chain. It preserves any existing rows with the same slugs. Sample events are marked in all three languages and are scheduled in three waves from the migration date in Baku. Past entries age out of the public calendar as usual.
-
-Deploy the corresponding AzerTurFrontend release alongside the backend. It includes the new tour cards, planner routes and bundled illustrations. The frontend catalog in `lib/catalog-tours.json` shares its slugs, prices and durations with the migration.
-
-## Checks
+## Testlər
 
 ```sh
 ./mvnw verify
-python3 tests/smoke.py
 ```
 
-Smoke checks require the running local API and load operations credentials from the ignored `.env` file. They create sample quotes in the local database. Set `FRONTEND_ORIGIN=http://localhost:3000` to also verify the Next.js proxy.
+İnteqrasiya testləri Testcontainers ilə real PostgreSQL və Redis qaldırır (Docker lazımdır). Əhatə: auth və token rotasiyası, şirkət təsdiqi → elan təsdiqi → axtarış → rezervasiya → təsdiq → ödəniş → komissiya, paralel rezervasiyada overbooking-in qarşısı, tenantlar arası giriş qadağası, rollar və icazə artırılmasının qarşısı, təklif və səyahət sorğusu axınları, müddət bitməsi, hesablaşma.
 
-The initial operations account uses HTTP Basic and the `OPERATIONS` role. Public endpoints are explicitly allowed; other endpoints are denied by default. Deploy with TLS; production user identity, customer auth, durable reservations, payment callbacks and operator workflows remain future implementation. Prices and currency conversion are sample values.
+## Konvensiyalar
 
-See [architecture](docs/ARCHITECTURE.md). The local `.env` is never committed.
-
-## Customer review workflow update
-
-The customer registration, durable reservation request, offer and contract workflow and finance-recorded payments are now implemented. See [the current architecture, API and remaining production work](docs/ARCHITECTURE.md); that document supersedes the initial foundation-only notes above. No cloud deployment or live payment/provider connection is included.
-
-## Office workflows update
-
-Named staff accounts/roles, guarded assignment, received-fund allocation, customer-approved revised payment plans, separate manual refund tracking, in-app notifications, opt-in SMTP/Expo delivery and partner service/inventory sync are now implemented. See [OFFICE_WORKFLOWS.md](docs/OFFICE_WORKFLOWS.md) for exact APIs, configuration, tests and external-provider boundaries. This supersedes earlier foundation-only notes about these modules.
-
-## Account security and paid changes
-
-Email verification, password recovery and session revocation now protect customer writes. Paid changes use a separately reviewed proposal and exact PDF acceptance before the effective booking changes. See [setup, workflow and verification](docs/ACCOUNT_SECURITY_AMENDMENTS.md). This work is stacked on `feature/complete-office-workflows`; live delivery still needs the configured server SMTP environment.
-
-## Transactional email
-
-Resend SMTP uses server-only credentials and the configured aztrip.online sender. See [docs/RESEND.md](docs/RESEND.md) for sender verification, the delivery cutover boundary and activation checks.
+- **Səhifələmə:** `page` (1-dən), `size` (default 20, maksimum 100). Cavab: `{items, page, size, totalElements, totalPages, hasNext}`.
+- **Sıralama:** `sort=sahə,asc|desc`; yalnız hər endpoint-in icazə siyahısındakı sahələr qəbul olunur.
+- **Xəta:** RFC 7807 `application/problem+json` + sabit `code` (frontend tərcüməni koda görə edir) və `fields` (sahə xətaları).
+- **İdempotentlik:** `POST /public/bookings` `Idempotency-Key` başlığını qəbul edir.
+- **Pul:** valyuta hər qeyddə saxlanır (AZN, USD, EUR); yekunlar valyuta üzrə ayrıca verilir, avtomatik çevirmə yoxdur.
+- **Vaxt:** hamısı UTC `Instant`; tarixlər `yyyy-MM-dd`.

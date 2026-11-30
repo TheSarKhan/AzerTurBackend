@@ -1,0 +1,18 @@
+app:
+  rate-limit:
+    enabled: false
+  security:
+    jwt-secret: dGVzdC1qd3Qtc2VjcmV0LWtleS1mb3ItYXp0cmlwLXRlc3RzLW9ubHktMTIzNDU2
+  mail:
+    enabled: false
+  bootstrap-admin:
+    email: admin@aztrip.test
+    password: AdminPass123
+    name: Test Admin
+  storage:
+    local-path: target/test-files
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

@@ -1,0 +1,44 @@
+package online.aztrip.identity;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import online.aztrip.common.ClientInfo;
+import online.aztrip.identity.AuthDtos.*;
+import online.aztrip.security.CurrentUser;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/admin/auth")
+public class AdminAuthController extends BaseAuthController {
+  public AdminAuthController(AuthService auth) {
+    super(auth);
+  }
+
+  @Override
+  protected UserType type() {
+    return UserType.ADMIN;
+  }
+
+  @PostMapping("/accept-invite")
+  public AuthResponse acceptInvite(@Valid @RequestBody AcceptInviteRequest r, HttpServletRequest req) {
+    return auth.acceptInvite(UserType.ADMIN, r, ClientInfo.from(req));
+  }
+
+  @PostMapping("/mfa/setup")
+  public MfaSetupResponse mfaSetup() {
+    return auth.mfaSetup(CurrentUser.userId());
+  }
+
+  @PostMapping("/mfa/enable")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void mfaEnable(@Valid @RequestBody MfaCodeRequest r) {
+    auth.mfaEnable(CurrentUser.userId(), r.code());
+  }
+
+  @PostMapping("/mfa/disable")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void mfaDisable(@Valid @RequestBody MfaDisableRequest r) {
+    auth.mfaDisable(CurrentUser.userId(), r.password(), r.code());
+  }
+}

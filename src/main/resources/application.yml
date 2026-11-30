@@ -1,8 +1,46 @@
 spring:
+  application:
+    name: aztrip-backend
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/aztrip}
+    username: ${DATABASE_USER:aztrip}
+    password: ${DATABASE_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      minimum-idle: 4
+      connection-timeout: 5000
+      max-lifetime: 1500000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+        default_batch_fetch_size: 32
+        query:
+          in_clause_parameter_padding: true
+  jackson:
+    deserialization:
+      fail-on-null-for-primitives: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      repositories:
+        enabled: false
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 500ms
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 11MB
+      max-file-size: 15MB
+      max-request-size: 16MB
   mail:
     host: ${SMTP_HOST:smtp.resend.com}
     port: ${SMTP_PORT:587}
@@ -11,70 +49,24 @@ spring:
     properties:
       "[mail.smtp.auth]": true
       "[mail.smtp.starttls.enable]": true
-      "[mail.smtp.starttls.required]": true
-      "[mail.smtp.ssl.checkserveridentity]": true
       "[mail.smtp.connectiontimeout]": 5000
       "[mail.smtp.timeout]": 5000
       "[mail.smtp.writetimeout]": 5000
-  application:
-    name: azertur-backend
-  datasource:
-    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/azertur}
-    username: ${DATABASE_USER:azertur}
-    password: ${DATABASE_PASSWORD}
-  jpa:
-    open-in-view: false
-    hibernate:
-      ddl-auto: validate
-  flyway:
-    enabled: true
-  data:
-    redis:
-      repositories:
-        enabled: false
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-  cache:
-    type: redis
-    redis:
-      time-to-live: 300000
+
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: ${PORT:8080}
-app:
-  notifications:
-    push-enabled: ${PUSH_ENABLED:false}
-    expo-access-token: ${EXPO_ACCESS_TOKEN:}
-    email-enabled: ${EMAIL_ENABLED:false}
-    email-not-before: ${EMAIL_DELIVERY_NOT_BEFORE:1970-01-01T00:00:00Z}
-    from: ${SMTP_FROM:}
-    site-origin: ${SITE_ORIGIN:https://aztrip.online}
-  contact:
-    inbox: ${CONTACT_INBOX:}
-  # The company details printed in the generated contract. Blank fields print as a line to fill in by hand.
-  company:
-    name: ${COMPANY_NAME:AzTrip}
-    voen: ${COMPANY_VOEN:}
-    address: ${COMPANY_ADDRESS:}
-    phone: ${COMPANY_PHONE:}
-    email: ${COMPANY_EMAIL:}
-    bank: ${COMPANY_BANK:}
-    signatory: ${COMPANY_SIGNATORY:}
-  cors-origins: ${CORS_ORIGINS:http://localhost:3000,http://localhost:5173,http://localhost:8081}
-  security:
-    account-link-key: ${ACCOUNT_LINK_KEY}
-    portal-origin: ${PORTAL_ORIGIN:http://127.0.0.1:4182}
-    web-origin: ${WEB_ORIGIN:}
-    google-web-client-id: ${GOOGLE_WEB_CLIENT_ID:}
-    google-ios-client-id: ${GOOGLE_IOS_CLIENT_ID:}
-    google-android-client-id: ${GOOGLE_ANDROID_CLIENT_ID:}
-    google-jwk-set-uri: ${GOOGLE_JWK_SET_URI:https://www.googleapis.com/oauth2/v3/certs}
-    operations-user: ${OPERATIONS_USER:operations}
-    operations-password: ${OPERATIONS_PASSWORD}
+  shutdown: graceful
+  forward-headers-strategy: native
+  compression:
+    enabled: true
+    mime-types: application/json,text/plain,text/html
+    min-response-size: 1024
+  error:
+    include-message: never
+    include-stacktrace: never
+
 management:
-  health:
-    mail:
-      enabled: ${EMAIL_ENABLED:false}
   endpoints:
     web:
       exposure:
@@ -82,6 +74,50 @@ management:
   endpoint:
     health:
       show-details: never
+  health:
+    mail:
+      enabled: false
+
 springdoc:
+  api-docs:
+    enabled: ${OPENAPI_ENABLED:false}
   swagger-ui:
+    enabled: ${OPENAPI_ENABLED:false}
     path: /swagger-ui.html
+  default-produces-media-type: application/json
+
+app:
+  # Public base URLs of the three front-ends; used for links in e-mails and CORS.
+  urls:
+    marketplace: ${MARKETPLACE_URL:https://aztrip.online}
+    business: ${BUSINESS_URL:https://business.aztrip.online}
+    admin: ${ADMIN_URL:https://admin.aztrip.online}
+    api: ${API_URL:https://api.aztrip.online}
+  cors-origins: ${CORS_ORIGINS:http://localhost:3000,http://localhost:5173,http://localhost:5174,http://localhost:5175}
+  security:
+    # Base64 encoded, at least 32 random bytes. Required in production.
+    jwt-secret: ${JWT_SECRET:}
+    # Base64 encoded 32 byte key used to encrypt sensitive fields (passport numbers, MFA secrets).
+    field-key: ${FIELD_ENCRYPTION_KEY:}
+    access-token-minutes: ${ACCESS_TOKEN_MINUTES:15}
+    refresh-token-days: ${REFRESH_TOKEN_DAYS:30}
+    max-failed-logins: 8
+    lockout-minutes: 15
+    admin-mfa-required: ${ADMIN_MFA_REQUIRED:false}
+  bootstrap-admin:
+    email: ${BOOTSTRAP_ADMIN_EMAIL:}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+    name: ${BOOTSTRAP_ADMIN_NAME:Platform Admin}
+  dev:
+    # Skips admin review while the admin panel is not yet in use. Never enable once real moderation starts.
+    auto-approve: ${AUTO_APPROVE:false}
+    seed-sample-data: ${SEED_SAMPLE_DATA:false}
+  storage:
+    type: ${STORAGE_TYPE:local}
+    local-path: ${STORAGE_LOCAL_PATH:./data/files}
+    public-base-url: ${STORAGE_PUBLIC_URL:https://cdn.aztrip.online}
+  mail:
+    enabled: ${EMAIL_ENABLED:false}
+    from: ${SMTP_FROM:no-reply@aztrip.online}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}

@@ -1,19 +1,21 @@
+# Local development stack: PostgreSQL, Redis and the API. Copy .env.example to .env first.
 services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: azertur
-      POSTGRES_USER: azertur
+      POSTGRES_DB: aztrip
+      POSTGRES_USER: aztrip
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
     ports: ["127.0.0.1:5432:5432"]
     volumes: ["postgres_data:/var/lib/postgresql/data"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U azertur -d azertur"]
+      test: ["CMD-SHELL", "pg_isready -U aztrip -d aztrip"]
       interval: 5s
       timeout: 3s
       retries: 20
   redis:
     image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports: ["127.0.0.1:6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -22,32 +24,15 @@ services:
       retries: 20
   api:
     build: .
-    ports: ["127.0.0.1:8080:8080"]
+    env_file: .env
     environment:
-      SERVER_ADDRESS: 0.0.0.0
-      DATABASE_URL: jdbc:postgresql://postgres:5432/azertur
-      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
+      DATABASE_URL: jdbc:postgresql://postgres:5432/aztrip
       REDIS_HOST: redis
-      PUSH_ENABLED: ${PUSH_ENABLED:-false}
-      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
-      EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
-      CONTACT_INBOX: ${CONTACT_INBOX:-}
-      EMAIL_DELIVERY_NOT_BEFORE: ${EMAIL_DELIVERY_NOT_BEFORE:-1970-01-01T00:00:00Z}
-      SMTP_HOST: ${SMTP_HOST:-smtp.resend.com}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USERNAME: ${SMTP_USERNAME:-resend}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM: ${SMTP_FROM:-}
-      ACCOUNT_LINK_KEY: ${ACCOUNT_LINK_KEY:?Set ACCOUNT_LINK_KEY in .env}
-      PORTAL_ORIGIN: ${PORTAL_ORIGIN:-http://127.0.0.1:4182}
-      GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
-      GOOGLE_IOS_CLIENT_ID: ${GOOGLE_IOS_CLIENT_ID:-}
-      GOOGLE_ANDROID_CLIENT_ID: ${GOOGLE_ANDROID_CLIENT_ID:-}
-      OPERATIONS_PASSWORD: ${OPERATIONS_PASSWORD:?Set OPERATIONS_PASSWORD in .env}
-      OPERATIONS_USER: ${OPERATIONS_USER:-operations}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173,http://localhost:8081}
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["files_data:/data/files"]
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
 volumes:
   postgres_data:
+  files_data:
