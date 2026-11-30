@@ -98,6 +98,12 @@ public class CatalogControllers {
       return service.list(CurrentUser.companyId(), status, q, Paging.of(page, size), sort);
     }
 
+    @GetMapping("/stats")
+    @PreAuthorize("hasAuthority('services.view')")
+    public TourStats stats() {
+      return service.stats(CurrentUser.companyId());
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('services.create')")

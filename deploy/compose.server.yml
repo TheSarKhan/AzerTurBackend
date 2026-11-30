@@ -1,0 +1,45 @@
+# Runs next to other stacks on one host: own project name, own network, own volumes, API bound to 127.0.0.1 only.
+name: aztrip-v2
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aztrip
+      POSTGRES_USER: aztrip
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aztrip -d aztrip"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  api:
+    image: aztrip-v2-api:${API_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/aztrip
+      DATABASE_USER: aztrip
+      REDIS_HOST: redis
+      JAVA_OPTS: "-XX:MaxRAMPercentage=65 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError"
+    ports: ["127.0.0.1:${API_PORT:-8201}:8080"]
+    volumes: ["files:/data/files"]
+    mem_limit: 900m
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+volumes:
+  pgdata:
+  files:

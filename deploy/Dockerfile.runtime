@@ -1,0 +1,10 @@
+# Wraps a jar that was built outside (./mvnw package) so the server never needs Maven.
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+RUN addgroup -S aztrip && adduser -S aztrip -G aztrip && mkdir -p /data/files && chown -R aztrip:aztrip /data
+COPY app.jar app.jar
+ENV SERVER_ADDRESS=0.0.0.0 STORAGE_LOCAL_PATH=/data/files
+USER aztrip
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 CMD wget -qO- http://127.0.0.1:8080/actuator/health || exit 1
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]

@@ -64,6 +64,8 @@ public final class CatalogDtos {
   public record TourRow(UUID id, String title, String slug, String status, String category, String destination, BigDecimal minPrice, String currency, int seatsAvailable,
       LocalDate nextDeparture, UUID coverFileId, Instant updatedAt, long bookings) {}
 
+  public record TourStats(java.util.Map<String, Long> byStatus, long total, long openSeats, long bookings) {}
+
   public record ReasonRequest(@Size(max = 2000) String reason) {}
 
   // ---- public ----

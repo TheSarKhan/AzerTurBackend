@@ -355,6 +355,17 @@ public class TourService {
         rs.getObject("cover_file_id", UUID.class), rs.getTimestamp("updated_at").toInstant(), rs.getLong("bookings")));
   }
 
+  /** Counts per status for the tab bar, plus open seats on live listings and total bookings. */
+  @Transactional(readOnly = true)
+  public TourStats stats(UUID companyId) {
+    Map<String, Long> byStatus = new LinkedHashMap<>();
+    jdbc.sql("SELECT status, count(*) FROM tours WHERE company_id = :c GROUP BY status").param("c", companyId).query((rs, n) -> { byStatus.put(rs.getString(1), rs.getLong(2)); return 0; }).list();
+    long total = byStatus.values().stream().mapToLong(Long::longValue).sum();
+    long seats = jdbc.sql("SELECT COALESCE(sum(seats_available), 0) FROM tours WHERE company_id = :c AND status = 'PUBLISHED'").param("c", companyId).query(Long.class).single();
+    long bookings = jdbc.sql("SELECT count(*) FROM bookings WHERE company_id = :c AND tour_id IS NOT NULL").param("c", companyId).query(Long.class).single();
+    return new TourStats(byStatus, total, seats, bookings);
+  }
+
   // ---------------- lifecycle ----------------
   @Transactional
   public TourEditorView submit(UUID companyId, UUID id) {
