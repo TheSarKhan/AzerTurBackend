@@ -13,6 +13,9 @@ class TravelRequestIT extends MarketIT {
   void requestOfferSelectionCreatesBookingAndSharesContactOnlyWithTheChosenCompany() {
     Company a = approvedCompany("Bosfor Tur", "1111111111");
     Company b = approvedCompany("Antalya Yolları", "2222222222");
+    // The request goes to at most 10 randomly ordered companies and every IT adds companies to the one shared database,
+    // so without this the two companies above would sometimes miss the draw.
+    jdbc.sql("UPDATE system_config SET value = '1000' WHERE key = 'travel_request.max_companies'").update();
 
     var created = post("/api/v1/public/travel-requests", null, m("categoryId", categoryId("INTERNATIONAL_TOUR"), "destinationCityId", cityId("istanbul"), "destinationCountryId", countryOfCity("istanbul"),
         "dateFrom", LocalDate.now().plusDays(40).toString(), "dateTo", LocalDate.now().plusDays(45).toString(), "adults", 2, "children", 1, "budgetMax", 1500, "currency", "USD",
