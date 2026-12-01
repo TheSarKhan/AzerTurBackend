@@ -51,9 +51,9 @@ Gizli açarlar lokal maşında yaranır və birbaşa serverdəki `.env`-ə yazı
 
 `deploy/nginx/render.sh test|prod` bir mühitin bütün saytlarını (API və üç SPA) yaradır. İlk qurulum:
 
-1. `deploy/nginx/real-ip.conf` → `/etc/nginx/conf.d/aztrip-real-ip.conf`, `deploy/nginx/aztrip-spa.conf` → `/etc/nginx/snippets/`.
+1. `deploy/nginx/aztrip-spa.conf` → `/etc/nginx/snippets/`. Şablon serverin mövcud qlobal qaydalarına arxalanır (Cloudflare real-IP, təhlükəsizlik başlıqları, `security-restrictions.conf`); Swagger və `/actuator/env` kimi yollar həmin snippet tərəfindən ictimai girişdən bağlanır.
 2. Cloudflare-də dörd subdomen üçün DNS qeydi serverin IP-sinə (proxied).
-3. `certbot certonly --webroot -w /var/www/aztrip-acme --cert-name aztrip-test -d testapi.aztrip.online -d test.aztrip.online -d testbusiness.aztrip.online -d testadmin.aztrip.online`
+3. Sertifikat alınmamışdan əvvəl nginx faylı yüklənmir, ona görə əvvəl yalnız 80-ci portlu müvəqqəti blok qoyulur. `certbot certonly --webroot -w /var/www/aztrip-acme --cert-name aztrip-test -d testapi.aztrip.online -d test.aztrip.online -d testbusiness.aztrip.online -d testadmin.aztrip.online`
 4. `deploy/nginx/render.sh test > /etc/nginx/sites-available/aztrip-test.conf`, `sites-enabled`-ə link, `nginx -t && systemctl reload nginx`.
 
 Prod üçün eyni addımlar yalnız **keçid günü** edilir, çünki `aztrip.online` və `api.aztrip.online` hazırda köhnə AzTrip-ə aiddir.
