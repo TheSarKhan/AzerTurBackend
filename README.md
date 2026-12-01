@@ -24,6 +24,10 @@ DATABASE_URL=jdbc:postgresql://localhost:5432/aztrip ./mvnw spring-boot:run
 İlk super admin `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` ilə yalnız platformada admin olmayanda yaradılır.
 Development üçün `SEED_SAMPLE_DATA=true` uydurma şirkətlər və turlar əlavə edir (`owner1..owner5@aztrip.example`, parol `SEED_PASSWORD` və ya `Aztrip12345`); bu yalnız boş bazada işləyir.
 
+## Mühitlər və deploy
+
+Test (`testapi.aztrip.online`) və Production (`api.aztrip.online`) ayrı stack-lərdir; qaydalar, deploy və keçid planı üçün [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md).
+
 ## Testlər
 
 ```sh

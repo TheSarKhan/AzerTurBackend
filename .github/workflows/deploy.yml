@@ -1,0 +1,51 @@
+name: Deploy
+# develop -> Test, release -> Production. Nothing else deploys, and main is never touched by this workflow.
+on:
+  push:
+    branches: [develop, release]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Environment to deploy the selected branch to
+        type: choice
+        options: [test, prod]
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: maven }
+      - run: ./mvnw -B verify
+      - uses: actions/upload-artifact@v4
+        with: { name: jar, path: target/aztrip-backend-*.jar, retention-days: 3 }
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # "production" can be given required reviewers in the repository settings, which makes every prod deploy wait for an approval
+    environment: ${{ (github.event.inputs.target || (github.ref_name == 'release' && 'prod' || 'test')) == 'prod' && 'production' || 'test' }}
+    env:
+      TARGET: ${{ github.event.inputs.target || (github.ref_name == 'release' && 'prod' || 'test') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: jar, path: target }
+      - name: SSH access
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+      - name: Deploy
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_OPTS: -i /home/runner/.ssh/id_deploy
+          SKIP_BUILD: "1"
+        run: ./deploy/deploy.sh backend "$TARGET"

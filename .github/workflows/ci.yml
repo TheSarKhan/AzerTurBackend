@@ -1,6 +1,8 @@
 name: CI
 on:
   push:
+    # develop and release run the same checks inside deploy.yml before they deploy
+    branches-ignore: [develop, release]
   pull_request:
 permissions:
   contents: read

@@ -1,5 +1,6 @@
-# Runs next to other stacks on one host: own project name, own network, own volumes, API bound to 127.0.0.1 only.
-name: aztrip-v2
+# One stack per environment on the shared host. `ENV_NAME` (test | prod) comes from the stack's own .env and gives every stack its own
+# project name, network and volumes. The API listens on 127.0.0.1 only; nginx is the single way in.
+name: aztrip-${ENV_NAME:?ENV_NAME must be test or prod}
 services:
   postgres:
     image: postgres:17-alpine
@@ -9,7 +10,7 @@ services:
       POSTGRES_USER: aztrip
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?}
     volumes: ["pgdata:/var/lib/postgresql/data"]
-    mem_limit: 512m
+    mem_limit: ${POSTGRES_MEM:-512m}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aztrip -d aztrip"]
       interval: 5s
@@ -26,7 +27,7 @@ services:
       timeout: 3s
       retries: 20
   api:
-    image: aztrip-v2-api:${API_TAG:-latest}
+    image: aztrip-api:${API_TAG:?API_TAG is set by deploy.sh}
     restart: unless-stopped
     env_file: .env
     environment:
@@ -34,9 +35,9 @@ services:
       DATABASE_USER: aztrip
       REDIS_HOST: redis
       JAVA_OPTS: "-XX:MaxRAMPercentage=65 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError"
-    ports: ["127.0.0.1:${API_PORT:-8201}:8080"]
+    ports: ["127.0.0.1:${API_PORT:?}:8080"]
     volumes: ["files:/data/files"]
-    mem_limit: 900m
+    mem_limit: ${API_MEM:-900m}
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}

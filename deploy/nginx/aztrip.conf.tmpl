@@ -1,0 +1,65 @@
+# Rendered by nginx/render.sh <test|prod>; do not edit the output, edit this template.
+# All sites of one environment share one certificate (`certbot certonly -d ... --cert-name ${CERT_NAME}`).
+# The API rate limits per client IP, so the real address must reach it. Cloudflare sends CF-Connecting-IP; without it the TCP peer is used.
+# This map belongs in the http {} context, once per host (see nginx/real-ip.conf).
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${API_HOST} ${MARKETPLACE_HOST} ${BUSINESS_HOST} ${ADMIN_HOST};
+    location /.well-known/acme-challenge/ { root /var/www/aztrip-acme; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${API_HOST};
+    ssl_certificate     /etc/letsencrypt/live/${CERT_NAME}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${CERT_NAME}/privkey.pem;
+    client_max_body_size 20m;
+    ${ROBOTS}
+    location / {
+        proxy_pass http://127.0.0.1:${API_PORT};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $aztrip_client_ip;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 60s;
+    }
+}
+
+# The three single-page apps are static files; `current` is a symlink that deploy.sh switches atomically.
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${MARKETPLACE_HOST};
+    ssl_certificate     /etc/letsencrypt/live/${CERT_NAME}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${CERT_NAME}/privkey.pem;
+    root ${WEB_ROOT}/marketplace/current;
+    ${ROBOTS}
+    include /etc/nginx/snippets/aztrip-spa.conf;
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${BUSINESS_HOST};
+    ssl_certificate     /etc/letsencrypt/live/${CERT_NAME}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${CERT_NAME}/privkey.pem;
+    root ${WEB_ROOT}/business/current;
+    ${ROBOTS}
+    include /etc/nginx/snippets/aztrip-spa.conf;
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${ADMIN_HOST};
+    ssl_certificate     /etc/letsencrypt/live/${CERT_NAME}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${CERT_NAME}/privkey.pem;
+    root ${WEB_ROOT}/admin/current;
+    ${ROBOTS}
+    include /etc/nginx/snippets/aztrip-spa.conf;
+}
