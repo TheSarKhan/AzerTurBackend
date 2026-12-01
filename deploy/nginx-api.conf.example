@@ -1,5 +1,8 @@
 # Add as /etc/nginx/sites-enabled/<host>.conf once DNS points at the server and a certificate exists.
-# Cloudflare sets CF-Connecting-IP; forwarding it lets the API rate limit per real client.
+# The API rate limits per client IP. Forward the real client address (Cloudflare's CF-Connecting-IP when present, otherwise the
+# TCP peer); an empty X-Forwarded-For would put every user behind one shared counter.
+# Put this map in the http {} context (e.g. /etc/nginx/conf.d/aztrip-real-ip.conf):
+#   map $http_cf_connecting_ip $aztrip_client_ip { default $http_cf_connecting_ip; "" $remote_addr; }
 server {
     listen 443 ssl;
     http2 on;
@@ -11,7 +14,7 @@ server {
     location / {
         proxy_pass http://127.0.0.1:8201;
         proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $http_cf_connecting_ip;
+        proxy_set_header X-Forwarded-For $aztrip_client_ip;
         proxy_set_header X-Forwarded-Proto https;
         proxy_read_timeout 60s;
     }
