@@ -1,0 +1,56 @@
+[
+ {
+  "question": "Rezervasiya necə işləyir?",
+  "answer": "Tur səhifəsində tarix və səyahətçi sayını seçib rezervasiya sorğusu göndərirsiniz. Şirkət məlumatları yoxlayıb sizinlə əlaqə saxlayır və sorğunu təsdiqləyir. Rezervasiya yalnız şirkət təsdiqlədikdən sonra qəti olur.",
+  "audience": "GENERAL",
+  "position": 0
+ },
+ {
+  "question": "Onlayn ödəniş varmı?",
+  "answer": "Xeyr, hazırda saytda onlayn ödəniş yoxdur. Ödəniş şirkətin elanda göstərdiyi qaydada birbaşa şirkətə edilir.",
+  "audience": "GENERAL",
+  "position": 1
+ },
+ {
+  "question": "Sorğu göndərəndən sonra nə qədər gözləməliyəm?",
+  "answer": "Şirkət cavab verənə qədər yer müvəqqəti saxlanılır. Cavab müddəti şirkətə görə dəyişir, adətən 24 saat ərzində verilir. Vəziyyəti istənilən vaxt \"Rezervasiyanı izlə\" səhifəsində yoxlaya bilərsiniz.",
+  "audience": "GENERAL",
+  "position": 2
+ },
+ {
+  "question": "Rezervasiyamı necə izləyə bilərəm?",
+  "answer": "\"Rezervasiyanı izlə\" səhifəsində rezervasiya kodunu və sorğuda yazdığınız e-poçt və ya telefon nömrəsini daxil edin. Hesabınız varsa, rezervasiyalarınız hesabınızda da görünür.",
+  "audience": "GENERAL",
+  "position": 3
+ },
+ {
+  "question": "Hesab açmaq məcburidirmi?",
+  "answer": "Xeyr. Hesabsız da rezervasiya edə və kodla izləyə bilərsiniz. Hesab rezervasiyalarınızı, sorğularınızı və seçilmişlərinizi bir yerdə saxlamağa kömək edir.",
+  "audience": "GENERAL",
+  "position": 4
+ },
+ {
+  "question": "Uyğun tur tapa bilmirəm, nə etməliyəm?",
+  "answer": "Səyahət sorğusu yaradın: istiqamət, tarix və büdcənizi yazın. Uyğun şirkətlər sizə təklif göndərir, siz təklifləri müqayisə edib birini seçirsiniz.",
+  "audience": "GENERAL",
+  "position": 5
+ },
+ {
+  "question": "Səyahət sorğusunda məlumatlarım kimə görünür?",
+  "answer": "Şirkətlər əvvəlcə yalnız tələblərinizi anonim görür. Ad, telefon və e-poçtunuz yalnız təklifini seçdiyiniz şirkətlə paylaşılır.",
+  "audience": "GENERAL",
+  "position": 6
+ },
+ {
+  "question": "Rezervasiyanı necə ləğv edə bilərəm?",
+  "answer": "\"Rezervasiyanı izlə\" səhifəsindən və ya hesabınızdan ləğv sorğusu göndərin. Geri qaytarma şərtləri hər turun səhifəsində şirkət tərəfindən göstərilir.",
+  "audience": "GENERAL",
+  "position": 7
+ },
+ {
+  "question": "Şirkətlər necə yoxlanılır?",
+  "answer": "Platformada yerləşən şirkətlər qeydiyyat və sənəd yoxlamasından keçir. Təsdiqlənmiş şirkətin profilində müvafiq nişan göstərilir.",
+  "audience": "GENERAL",
+  "position": 8
+ }
+]
