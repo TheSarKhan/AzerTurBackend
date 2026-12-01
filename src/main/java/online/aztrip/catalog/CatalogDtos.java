@@ -49,6 +49,12 @@ public final class CatalogDtos {
   public record DepartureRequest(
       @NotNull LocalDate departureDate, LocalDate returnDate, @Min(0) @Max(10000) int capacity, String status, @Size(max = 300) String note, @NotNull @Valid List<PriceRow> prices) {}
 
+  /** The same capacity, prices and note for many dates; `returnAfterDays` (e.g. duration - 1) derives each return date. */
+  public record BulkDepartureRequest(
+      @NotNull @Size(min = 1, max = 200) List<LocalDate> dates, @Min(0) @Max(365) Integer returnAfterDays, @Min(0) @Max(10000) int capacity, @Size(max = 300) String note, @NotNull @Valid List<PriceRow> prices) {}
+
+  public record BulkDepartureResult(int created, List<LocalDate> skipped, TourEditorView tour) {}
+
   public record DepartureView(UUID id, LocalDate departureDate, LocalDate returnDate, int capacity, int held, int confirmed, int available, String status, String note, List<PriceRow> prices) {}
 
   public record RoomView(UUID id, String name, int capacity, String description) {}

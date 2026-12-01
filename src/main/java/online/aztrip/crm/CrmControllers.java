@@ -36,8 +36,8 @@ public class CrmControllers {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('customers.create')")
-    public CustomerOverview create(@Valid @RequestBody CustomerRequest r) {
-      return service.create(CurrentUser.companyId(), r);
+    public CustomerOverview create(@Valid @RequestBody CustomerRequest r, @RequestParam(defaultValue = "false") boolean force) {
+      return service.create(CurrentUser.companyId(), r, force);
     }
 
     @GetMapping("/export")
@@ -55,8 +55,8 @@ public class CrmControllers {
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('customers.update')")
-    public CustomerOverview update(@PathVariable UUID id, @Valid @RequestBody CustomerRequest r) {
-      return service.update(CurrentUser.companyId(), id, r);
+    public CustomerOverview update(@PathVariable UUID id, @Valid @RequestBody CustomerRequest r, @RequestParam(defaultValue = "false") boolean force) {
+      return service.update(CurrentUser.companyId(), id, r, force);
     }
 
     @DeleteMapping("/{id}")

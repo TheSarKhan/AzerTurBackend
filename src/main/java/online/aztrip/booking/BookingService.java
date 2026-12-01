@@ -163,8 +163,9 @@ public class BookingService {
           .query((rs, n) -> new String[] {rs.getString(1), rs.getString(2), rs.getString(3)}).optional().orElseThrow(() -> ApiException.invalid("customerId", "CUSTOMER_NOT_FOUND", "Müştəri tapılmadı"));
       customerId = r.customerId(); cname = c[0]; cphone = c[1]; cemail = c[2];
     } else if (r.contact() != null) {
-      customerId = customers.findOrCreate(companyId, r.contact().name(), r.contact().phone(), r.contact().email(), source.equals("QUOTATION") || source.equals("TRAVEL_REQUEST") ? source : source, null);
-      cname = r.contact().name().trim(); cphone = Text.phone(r.contact().phone()); cemail = Text.email(Text.blankToNull(r.contact().email()));
+      cphone = Text.requirePhone("contact.phone", r.contact().phone());
+      cname = Text.name(r.contact().name()); cemail = Text.email(Text.blankToNull(r.contact().email()));
+      customerId = customers.findOrCreate(companyId, cname, cphone, cemail, source, null);
     } else throw ApiException.invalid("contact", "CUSTOMER_REQUIRED", "Müştəri və ya əlaqə məlumatı göstərilməlidir");
 
     UUID bookingId = Ids.next();

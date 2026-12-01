@@ -60,7 +60,21 @@ public final class Text {
       digits = "994" + digits;
       plus = true;
     }
+    if (!plus && digits.startsWith("994") && digits.length() == 12) plus = true; // "994501234567" typed without the plus
     return (plus ? "+" : "") + digits;
+  }
+
+  /** Trims and collapses inner whitespace, so "Əli   Məmmədov " and "Əli Məmmədov" are one name. */
+  public static String name(String value) {
+    return value == null ? null : value.trim().replaceAll("\\s+", " ");
+  }
+
+  /** Normalised phone, or a field error when what was typed cannot be a real number (e.g. "12345"). Empty input stays null. */
+  public static String requirePhone(String field, String value) {
+    String p = phone(value);
+    if (p == null) return null;
+    if (!p.matches("\\+\\d{8,15}")) throw ApiException.invalid(field, "INVALID_PHONE", "Telefon nömrəsi düzgün deyil. Nümunə: +994 50 123 45 67");
+    return p;
   }
 
   public static String blankToNull(String value) {

@@ -39,23 +39,50 @@ public class CustomerService {
     }
     UUID id = Ids.next();
     jdbc.sql("INSERT INTO customers (id, company_id, full_name, phone, email, source, user_id, search_text) VALUES (:id, :c, :n, :p, :e, :s, :u, :t)")
-        .param("id", id).param("c", companyId).param("n", name.trim()).param("p", p).param("e", e).param("s", SOURCES.contains(source) ? source : "OTHER").param("u", userId)
+        .param("id", id).param("c", companyId).param("n", Text.name(name)).param("p", p).param("e", e).param("s", SOURCES.contains(source) ? source : "OTHER").param("u", userId)
         .param("t", searchText(name, p, e)).update();
     return id;
   }
 
+  /** A different customer of the same company with this phone or e-mail, if any. */
+  private void rejectDuplicate(UUID companyId, String phone, String email, UUID selfId) {
+    if (phone != null) {
+      var d = jdbc.sql("SELECT id, full_name FROM customers WHERE company_id = :c AND phone = :p AND deleted_at IS NULL AND (CAST(:x AS uuid) IS NULL OR id <> CAST(:x AS uuid)) ORDER BY created_at LIMIT 1")
+          .param("c", companyId).param("p", phone).param("x", selfId).query((rs, n) -> new String[] {rs.getString(1), rs.getString(2)}).optional();
+      if (d.isPresent()) throw duplicate("telefon nömrəsi", d.get());
+    }
+    if (email != null) {
+      var d = jdbc.sql("SELECT id, full_name FROM customers WHERE company_id = :c AND lower(email) = :e AND deleted_at IS NULL AND (CAST(:x AS uuid) IS NULL OR id <> CAST(:x AS uuid)) ORDER BY created_at LIMIT 1")
+          .param("c", companyId).param("e", email).param("x", selfId).query((rs, n) -> new String[] {rs.getString(1), rs.getString(2)}).optional();
+      if (d.isPresent()) throw duplicate("e-poçt", d.get());
+    }
+  }
+
+  private static ApiException duplicate(String what, String[] existing) {
+    return new ApiException(org.springframework.http.HttpStatus.CONFLICT, "DUPLICATE_CUSTOMER", "Bu " + what + " ilə müştəri artıq var: " + existing[1], Map.of("existingId", existing[0], "existingName", existing[1]));
+  }
+
   @Transactional
   public CustomerOverview create(UUID companyId, CustomerRequest r) {
+    return create(companyId, r, false);
+  }
+
+  /** `force` skips the duplicate guard for the rare case of two real people sharing a number (a family phone). */
+  @Transactional
+  public CustomerOverview create(UUID companyId, CustomerRequest r, boolean force) {
     String source = r.source() == null ? "OFFICE" : r.source();
     if (!SOURCES.contains(source)) throw ApiException.invalid("source", "INVALID_SOURCE", "Mənbə yanlışdır");
     if (r.phone() == null && r.email() == null) throw ApiException.invalid("phone", "CONTACT_REQUIRED", "Telefon və ya e-poçt göstərilməlidir");
     UUID id = Ids.next();
-    String p = Text.phone(r.phone());
+    String p = Text.requirePhone("phone", r.phone());
     String e = Text.email(Text.blankToNull(r.email()));
+    String name = Text.name(r.fullName());
+    if (p == null && e == null) throw ApiException.invalid("phone", "CONTACT_REQUIRED", "Telefon və ya e-poçt göstərilməlidir");
+    if (!force) rejectDuplicate(companyId, p, e, null);
     checkAssignee(companyId, r.assignedMemberId());
     jdbc.sql("INSERT INTO customers (id, company_id, full_name, phone, email, birth_date, source, assigned_member_id, notes, search_text) VALUES (:id, :c, :n, :p, :e, :b, :s, :a, :notes, :t)")
-        .param("id", id).param("c", companyId).param("n", r.fullName().trim()).param("p", p).param("e", e).param("b", r.birthDate()).param("s", source)
-        .param("a", r.assignedMemberId()).param("notes", Text.blankToNull(r.notes())).param("t", searchText(r.fullName(), p, e)).update();
+        .param("id", id).param("c", companyId).param("n", name).param("p", p).param("e", e).param("b", r.birthDate()).param("s", source)
+        .param("a", r.assignedMemberId()).param("notes", Text.blankToNull(r.notes())).param("t", searchText(name, p, e)).update();
     audit.log("customer.created", "CUSTOMER", id, companyId, r.fullName());
     return overview(companyId, id);
   }
@@ -68,15 +95,23 @@ public class CustomerService {
 
   @Transactional
   public CustomerOverview update(UUID companyId, UUID id, CustomerRequest r) {
+    return update(companyId, id, r, false);
+  }
+
+  @Transactional
+  public CustomerOverview update(UUID companyId, UUID id, CustomerRequest r, boolean force) {
     overview(companyId, id);
-    String p = Text.phone(r.phone());
+    String p = Text.requirePhone("phone", r.phone());
     String e = Text.email(Text.blankToNull(r.email()));
+    String name = Text.name(r.fullName());
+    if (p == null && e == null) throw ApiException.invalid("phone", "CONTACT_REQUIRED", "Telefon və ya e-poçt göstərilməlidir");
+    if (!force) rejectDuplicate(companyId, p, e, id);
     checkAssignee(companyId, r.assignedMemberId());
     String source = r.source() == null ? null : r.source();
     if (source != null && !SOURCES.contains(source)) throw ApiException.invalid("source", "INVALID_SOURCE", "Mənbə yanlışdır");
     jdbc.sql("UPDATE customers SET full_name = :n, phone = :p, email = :e, birth_date = :b, source = COALESCE(:s, source), assigned_member_id = :a, notes = :notes, search_text = :t, updated_at = now() WHERE id = :id AND company_id = :c")
-        .param("n", r.fullName().trim()).param("p", p).param("e", e).param("b", r.birthDate()).param("s", source).param("a", r.assignedMemberId()).param("notes", Text.blankToNull(r.notes()))
-        .param("t", searchText(r.fullName(), p, e)).param("id", id).param("c", companyId).update();
+        .param("n", name).param("p", p).param("e", e).param("b", r.birthDate()).param("s", source).param("a", r.assignedMemberId()).param("notes", Text.blankToNull(r.notes()))
+        .param("t", searchText(name, p, e)).param("id", id).param("c", companyId).update();
     audit.log("customer.updated", "CUSTOMER", id, companyId, null);
     return overview(companyId, id);
   }

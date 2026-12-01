@@ -154,6 +154,13 @@ public class CatalogControllers {
       return service.saveDeparture(CurrentUser.companyId(), id, null, r);
     }
 
+    @PostMapping("/{id}/departures/bulk")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('services.update')")
+    public BulkDepartureResult addDepartures(@PathVariable UUID id, @Valid @RequestBody BulkDepartureRequest r) {
+      return service.addDepartures(CurrentUser.companyId(), id, r);
+    }
+
     @PutMapping("/{id}/departures/{departureId}")
     @PreAuthorize("hasAuthority('services.update')")
     public TourEditorView updateDeparture(@PathVariable UUID id, @PathVariable UUID departureId, @Valid @RequestBody DepartureRequest r) {

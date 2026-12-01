@@ -276,6 +276,33 @@ public class TourService {
     return editor(companyId, tourId);
   }
 
+  /** Adds many dates at once, all or nothing. Dates the tour already has are skipped, not duplicated. */
+  @Transactional
+  public BulkDepartureResult addDepartures(UUID companyId, UUID tourId, BulkDepartureRequest r) {
+    Tour t = load(companyId, tourId);
+    requireEditable(t);
+    validatePrices(t, tourId, r.prices());
+    LocalDate today = LocalDate.now();
+    var unique = new java.util.TreeSet<>(r.dates());
+    if (unique.first().isBefore(today)) throw ApiException.invalid("dates", "PAST_DATE", "Keçmiş tarix əlavə etmək olmaz");
+    Set<LocalDate> existing = new HashSet<>(jdbc.sql("SELECT departure_date FROM tour_departures WHERE tour_id = :t").param("t", tourId).query(LocalDate.class).list());
+    List<LocalDate> skipped = new ArrayList<>();
+    int created = 0;
+    for (LocalDate d : unique) {
+      if (existing.contains(d)) { skipped.add(d); continue; }
+      UUID id = Ids.next();
+      LocalDate ret = r.returnAfterDays() == null || r.returnAfterDays() == 0 ? null : d.plusDays(r.returnAfterDays());
+      jdbc.sql("INSERT INTO tour_departures (id, tour_id, departure_date, return_date, capacity, status, note) VALUES (:i, :t, :d, :r, :c, 'OPEN', :n)")
+          .param("i", id).param("t", tourId).param("d", d).param("r", ret).param("c", r.capacity()).param("n", Text.blankToNull(r.note())).update();
+      for (PriceRow p : r.prices())
+        jdbc.sql("INSERT INTO departure_prices (id, departure_id, room_option_id, passenger_type, amount) VALUES (:i, :d, :r, :t, :a)").param("i", Ids.next()).param("d", id).param("r", p.roomOptionId()).param("t", p.passengerType()).param("a", p.amount()).update();
+      created++;
+    }
+    if (created > 0) projection.refresh(tourId);
+    audit.log("tour.departures_added", "TOUR", tourId, companyId, created + " tarix");
+    return new BulkDepartureResult(created, skipped, editor(companyId, tourId));
+  }
+
   private void validatePrices(Tour t, UUID tourId, List<PriceRow> prices) {
     boolean pkg = "PER_PACKAGE".equals(t.getPriceMode());
     Set<String> keys = new HashSet<>();
