@@ -7,6 +7,7 @@ Yalnız **Test** mühiti üçündür (skript Prod-a qarşı işləməkdən imtin
 | `seed_demo.py` | 11 elana foto, Qafqaz Tur üçün əməkdaşlar, 5 şirkətə müştərilər, təxminən 60 günlük rezervasiya tarixçəsi (tamamlanmış, təsdiqlənmiş, yeni, ləğv), ödəniş, geri qaytarma, xərc, marketplace rezervasiyaları (komissiya ilə), səyahət sorğuları və təkliflər. Tarixlər sonradan SQL ilə geriyə çəkilir. |
 | `seed_demo.py --photos` | Yalnız fotolar |
 | `seed_demo.py --rebalance` | Mövcud tarixçədə xərcləri yenidən yaradır və qalıq ödənişləri əlavə edir (maliyyə nisbətini real saxlamaq üçün) |
+| `seed_commissions.py` | Bir neçə marketplace rezervasiyasını tamamlayır (komissiya "hesablanıb" olur), admin kimi hər şirkət üçün hesablaşma yaradıb təqdim edir və bəzilərində ödəniş qeyd edir |
 | `seed_content.py` | `docs/legal`-dakı hüquqi səhifələri və FAQ-nı admin API ilə yayımlayır |
 | `photos/` | Elan fotoları (Wikimedia Commons). Müəllif və lisenziya `photos/credits.json`-dadır; Marketplace bunu `/photo-credits` səhifəsində göstərir |
 
