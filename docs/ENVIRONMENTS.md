@@ -58,19 +58,22 @@ Gizli açarlar lokal maşında yaranır və birbaşa serverdəki `.env`-ə yazı
 
 Prod üçün eyni addımlar yalnız **keçid günü** edilir, çünki `aztrip.online` və `api.aztrip.online` hazırda köhnə AzTrip-ə aiddir.
 
-## Keçid günü (köhnədən yeniyə)
+## Prod-un hazırkı vəziyyəti (keçid edilib)
 
-1. Prod stack artıq qurulub, `release` deploy olunub, `127.0.0.1:8212` sağlamdır, baza boşdur və bootstrap admin yaranıb.
-2. Köhnə nginx faylları (`aztrip.online.conf`: aztrip, www, api, operator, admin) yedəklənib kənara çıxarılır; `render.sh prod` çıxışı qoşulur; sertifikat alınır.
-3. Cloudflare DNS dəyişmir (eyni IP), yalnız nginx hansı stack-ə yönləndirdiyini dəyişir; geri qayıtmaq üçün köhnə fayllar yenidən qoşulur.
-4. `/opt/aztrip` konteynerləri bir müddət dayandırılmış halda saxlanılır, sonra silinir.
+2026-12-02-də köhnə AzTrip söndürüldü və silindi (konteynerlər, baza volumu, image-lər); yeni sistem onun yerinə keçdi.
 
-## Prod-un hazırkı vəziyyəti (keçiddən əvvəl)
+| Ünvan | İndi nə verir |
+|---|---|
+| `aztrip.online` | Marketplace (`/api` eyni domendən Prod stack-ə) |
+| `api.aztrip.online` | Prod API |
+| `business.aztrip.online` | Business panel |
+| `www.`, `admin.`, `app.aztrip.online` | `aztrip.online`-a yönləndirilir |
 
-2026-12-02-dən **Prod Business paneli açıqdır: `business.aztrip.online`**. Stack `/opt/aztrip-prod` (port 8212), baza təmizdir (yalnız bootstrap super admin).
-`api.aztrip.online` hələ köhnə AzTrip-ə aid olduğu üçün panel API-ni öz domenindəki `/api` ilə çağırır (`deploy/nginx/prod-business.conf`, `deploy-web.sh prod` boş API ünvanı ilə build edir).
-Keçid günü bu fayl `render.sh prod` çıxışı ilə əvəz olunur və `deploy-web.sh`-da Prod API ünvanı `https://api.aztrip.online` edilir; Prod `.env`-də `API_URL` və `STORAGE_PUBLIC_URL` də ona qaytarılır.
-Prod-da hələ yoxdur: e-poçt göndərişi, şirkət təsdiqi üçün Admin paneli (`AUTO_APPROVE=false`), gündəlik baza yedəyi.
+Nginx faylları: `deploy/nginx/prod-main.conf` və `prod-business.conf` (`render.sh prod` hazırda istifadə olunmur; Admin tətbiqi gələndə `admin.` bloku dəyişəcək).
+Köhnənin ehtiyat nüsxəsi serverdə `/root/backups/aztrip-old-20261202` (baza dump-ı, `/opt/aztrip` arxivi, nginx faylları).
+Prod-da hələ yoxdur: gündəlik baza yedəyi, e-poçt göndərişi, Admin paneli (`AUTO_APPROVE=false`), yayımlanmış hüquqi mətnlər.
+
+**Diqqət:** köhnə repo-nun `main` branch-inə push köhnə deploy workflow-unu işə salar və köhnə sistemi serverdə yenidən qurmağa çalışar. `main`-ə yeni kod keçənə qədər ora push etməyin.
 
 ## Verilənlər və təhlükəsizlik qaydaları
 
