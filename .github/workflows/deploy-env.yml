@@ -1,5 +1,6 @@
-name: Deploy
+name: Deploy environments
 # develop -> Test, release -> Production. Nothing else deploys, and main is never touched by this workflow.
+# The file is deliberately not called deploy.yml: that is the old product's workflow on main, which is disabled in GitHub.
 on:
   push:
     branches: [develop, release]

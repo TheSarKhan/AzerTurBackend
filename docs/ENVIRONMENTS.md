@@ -73,7 +73,9 @@ Nginx faylları: `deploy/nginx/prod-main.conf` və `prod-business.conf` (`render
 Köhnənin ehtiyat nüsxəsi serverdə `/root/backups/aztrip-old-20261202` (baza dump-ı, `/opt/aztrip` arxivi, nginx faylları).
 Prod-da hələ yoxdur: gündəlik baza yedəyi, e-poçt göndərişi, Admin paneli (`AUTO_APPROVE=false`), yayımlanmış hüquqi mətnlər.
 
-**Diqqət:** köhnə repo-nun `main` branch-inə push köhnə deploy workflow-unu işə salar və köhnə sistemi serverdə yenidən qurmağa çalışar. `main`-ə yeni kod keçənə qədər ora push etməyin.
+Backend-in yeni workflow-u `.github/workflows/deploy-env.yml`-dir. Köhnə cədvəlli `deploy.yml` (main) GitHub-da **söndürülüb** (geri açmaq: `gh workflow enable 403812887 -R TheSarKhan/AzerTurBackend`).
+
+**Diqqət:** frontend repo-sunda köhnə `main` deploy-u aktivdir və yalnız `main`-ə push olanda işləyir. `main`-ə yeni kod keçənə qədər ora push etməyin.
 
 ## Verilənlər və təhlükəsizlik qaydaları
 
