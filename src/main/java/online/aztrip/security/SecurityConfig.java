@@ -52,6 +52,8 @@ public class SecurityConfig {
               a.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
               a.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll();
               a.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+              // booking, tracking and cancellation need a signed-in customer: there is no guest checkout
+              a.requestMatchers("/api/v1/public/bookings", "/api/v1/public/bookings/**").hasRole("CUSTOMER");
               a.requestMatchers("/api/v1/public/**").permitAll();
               for (String prefix : List.of("/api/v1/auth/", "/api/v1/business/auth/", "/api/v1/admin/auth/"))
                 for (String leaf : OPEN_AUTH) a.requestMatchers(HttpMethod.POST, prefix + leaf).permitAll();

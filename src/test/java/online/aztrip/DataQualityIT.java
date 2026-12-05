@@ -67,6 +67,22 @@ class DataQualityIT extends MarketIT {
     assertThat(put(url + "/" + adult.get("$.id"), c.token(), m("fullName", "Böyük Müştəri", "phone", "0553334457", "birthDate", LocalDate.now().toString())).status()).isEqualTo(422);
   }
 
+  /** AZT-32: no guest checkout, no guest tracking. AZT-30: validation speaks Azerbaijani even to an English browser. */
+  @Test
+  void bookingNeedsACustomerAndMessagesAreAzerbaijani() throws Exception {
+    var body = m("tourId", "01a00000-0000-7000-8000-000000000000", "departureId", "01a00000-0000-7000-8000-000000000000", "adults", 1, "acceptTerms", true, "contact", m("name", "Qonaq", "phone", "0501234567"));
+    assertThat(post("/api/v1/public/bookings", null, body).status()).isEqualTo(401);
+    assertThat(post("/api/v1/public/bookings/track", null, m("code", "AZT-2026-100001", "contact", "0501234567")).status()).isEqualTo(401);
+    assertThat(post("/api/v1/public/bookings/cancel-request", null, m("code", "AZT-2026-100001", "contact", "0501234567")).status()).isEqualTo(401);
+    Company c = approvedCompany("Qonaq Yoxdur Tur", "5555555555");
+    assertThat(post("/api/v1/public/bookings", c.token(), body).status()).isEqualTo(403); // a company account is not a customer
+
+    var english = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/login").header("Accept-Language", "en-US").contentType("application/json")
+        .content("{\"email\":\"test@\",\"password\":\"Secret123\"}")).andReturn().getResponse();
+    assertThat(english.getStatus()).isEqualTo(422);
+    assertThat(english.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).contains("E-poçt düzgün formatda deyil").doesNotContain("well-formed");
+  }
+
   @Test
   void manualBookingContactIsCleanedToo() {
     Company c = approvedCompany("Əl ilə Rezerv Tur", "5555555552");

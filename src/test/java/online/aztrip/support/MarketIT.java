@@ -11,6 +11,13 @@ public abstract class MarketIT extends BaseIT {
 
   public record Company(String token, String companyId, String email) {}
 
+  /** A freshly registered marketplace customer: booking needs one. */
+  protected String customerToken() {
+    var reg = post("/api/v1/auth/register", null, m("email", "musteri" + SEQ.incrementAndGet() + "@example.com", "password", "Secret123", "fullName", "Sınaq Müştərisi"));
+    assertThat(reg.status()).isEqualTo(201);
+    return reg.get("$.accessToken");
+  }
+
   protected String categoryId(String code) {
     return jdbc.sql("SELECT id::text FROM service_categories WHERE code = :c").param("c", code).query(String.class).single();
   }

@@ -13,19 +13,19 @@
  },
  {
   "question": "Sorğu göndərəndən sonra nə qədər gözləməliyəm?",
-  "answer": "Şirkət cavab verənə qədər yer müvəqqəti saxlanılır. Cavab müddəti şirkətə görə dəyişir, adətən 24 saat ərzində verilir. Vəziyyəti istənilən vaxt \"Rezervasiyanı izlə\" səhifəsində yoxlaya bilərsiniz.",
+  "answer": "Şirkət cavab verənə qədər yer müvəqqəti saxlanılır. Cavab müddəti şirkətə görə dəyişir, adətən 24 saat ərzində verilir. Vəziyyəti istənilən vaxt hesabınızda yoxlaya bilərsiniz.",
   "audience": "GENERAL",
   "position": 2
  },
  {
   "question": "Rezervasiyamı necə izləyə bilərəm?",
-  "answer": "\"Rezervasiyanı izlə\" səhifəsində rezervasiya kodunu və sorğuda yazdığınız e-poçt və ya telefon nömrəsini daxil edin. Hesabınız varsa, rezervasiyalarınız hesabınızda da görünür.",
+  "answer": "Hesabınıza daxil olun: \"Rezervasiyalarım\" bölməsində hər rezervasiyanın vəziyyəti, ödənişləri və gedişatı görünür.",
   "audience": "GENERAL",
   "position": 3
  },
  {
   "question": "Hesab açmaq məcburidirmi?",
-  "answer": "Xeyr. Hesabsız da rezervasiya edə və kodla izləyə bilərsiniz. Hesab rezervasiyalarınızı, sorğularınızı və seçilmişlərinizi bir yerdə saxlamağa kömək edir.",
+  "answer": "Turlara baxmaq üçün yox. Rezervasiya sorğusu göndərmək üçün hesab açmaq və ya daxil olmaq lazımdır.",
   "audience": "GENERAL",
   "position": 4
  },
@@ -43,7 +43,7 @@
  },
  {
   "question": "Rezervasiyanı necə ləğv edə bilərəm?",
-  "answer": "\"Rezervasiyanı izlə\" səhifəsindən və ya hesabınızdan ləğv sorğusu göndərin. Geri qaytarma şərtləri hər turun səhifəsində şirkət tərəfindən göstərilir.",
+  "answer": "Hesabınızda rezervasiyanı açıb ləğv sorğusu göndərin. Geri qaytarma şərtləri hər turun səhifəsində şirkət tərəfindən göstərilir.",
   "audience": "GENERAL",
   "position": 7
  },

@@ -14,7 +14,7 @@ class OperationsIT extends MarketIT {
   @Autowired ScheduledJobs jobs;
 
   private String book(String tourId, String depId, int adults, String phone) {
-    var r = post("/api/v1/public/bookings", null, m("tourId", tourId, "departureId", depId, "adults", adults, "acceptTerms", true, "contact", m("name", "Müştəri", "phone", phone, "email", phone + "@example.com")));
+    var r = post("/api/v1/public/bookings", customerToken(), m("tourId", tourId, "departureId", depId, "adults", adults, "acceptTerms", true, "contact", m("name", "Müştəri", "phone", phone, "email", phone + "@example.com")));
     assertThat(r.status()).isEqualTo(201);
     return r.get("$.code");
   }
@@ -31,7 +31,7 @@ class OperationsIT extends MarketIT {
     jdbc.sql("UPDATE bookings SET hold_expires_at = now() - interval '1 minute' WHERE code = :c").param("c", code).update();
     jobs.expireBookingHolds();
 
-    var track = post("/api/v1/public/bookings/track", null, m("code", code, "contact", "0501110001"));
+    var track = post("/api/v1/public/bookings/track", customerToken(), m("code", code, "contact", "0501110001"));
     assertThat((String) track.get("$.status")).isEqualTo("EXPIRED");
     assertThat(get("/api/v1/public/tours/" + slug, null).<Integer>get("$.seatsAvailable")).isEqualTo(4);
     assertThat(jdbc.sql("SELECT cr.status FROM commission_records cr JOIN bookings b ON b.id = cr.booking_id WHERE b.code = :c").param("c", code).query(String.class).single()).isEqualTo("REVERSED");

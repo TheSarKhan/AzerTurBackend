@@ -7,7 +7,7 @@ Platforma turizm xidməti göstərmir və turizm şirkətlərinin tərəfdaşı 
 ## 3. Rezervasiya sorğusu
 - Tur səhifəsində göndərdiyiniz rezervasiya sorğusu təsdiq deyil. Şirkət məlumatları yoxlayıb sizinlə əlaqə saxlayır və sorğunu təsdiqləyir və ya rədd edir.
 - Şirkət cavab verənə qədər yer müəyyən müddətə müvəqqəti saxlanılır. Bu müddət ərzində cavab verilməzsə, sorğunun müddəti bitir.
-- Rezervasiya yalnız şirkət təsdiqlədikdən sonra qəti olur. Təsdiq barədə məlumat e-poçt və ya telefonla verilir, vəziyyəti "Rezervasiyanı izlə" səhifəsində də görə bilərsiniz.
+- Rezervasiya yalnız şirkət təsdiqlədikdən sonra qəti olur. Təsdiq barədə məlumat e-poçt və ya telefonla verilir, vəziyyəti hesabınızda da görə bilərsiniz.
 
 ## 4. Qiymət və ödəniş
 Platformada onlayn ödəniş qəbul edilmir. Ödəniş şirkətin elanda göstərdiyi qaydada birbaşa şirkətə edilir. Göstərilən qiymət seçdiyiniz tarix, səyahətçi sayı və otaq növünə görə hesablanır; yekun qiymət şirkətin təsdiqi ilə dəqiqləşir.
@@ -16,7 +16,7 @@ Platformada onlayn ödəniş qəbul edilmir. Ödəniş şirkətin elanda göstə
 Sorğuda göstərdiyiniz ad, telefon, e-poçt və səyahətçi məlumatlarının düzgün olması sizin məsuliyyətinizdir. Yanlış məlumat səbəbindən yarana biləcək nəticələrə, o cümlədən əlaqə qurula bilməməsinə Platforma cavabdeh deyil.
 
 ## 6. Hesab
-Hesab açmaq məcburi deyil. Hesab açdıqda parolunuzun məxfiliyini qorumalısınız. Hesabınızla edilən əməliyyatlara görə siz məsuliyyət daşıyırsınız. Şübhəli giriş görərsinizsə, parolu dərhal dəyişin.
+Rezervasiya sorğusu göndərmək üçün hesab açmaq tələb olunur; turlara baxmaq üçün hesab lazım deyil. Parolunuzun məxfiliyini qorumalısınız. Hesabınızla edilən əməliyyatlara görə siz məsuliyyət daşıyırsınız. Şübhəli giriş görərsinizsə, parolu dərhal dəyişin.
 
 ## 7. Qadağan olunan istifadə
 Platformanın işinə müdaxilə etmək, avtomatlaşdırılmış kütləvi sorğular göndərmək, başqa şəxsin adından yanlış sorğu yaratmaq və qanunsuz məqsədlər üçün istifadə etmək qadağandır. Bu qaydaları pozan istifadəçinin girişi məhdudlaşdırıla bilər.

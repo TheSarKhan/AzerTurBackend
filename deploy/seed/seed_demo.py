@@ -304,6 +304,9 @@ history(5, {'completed': 3, 'upcoming': 2, 'new': 1, 'cancelled': 0})
 
 # ----------------------------------------------------------------------------------------------------------- marketplace bookings (these carry commission)
 market = 0
+# booking needs a signed-in customer
+shopper = soft(call('POST', '/auth/register', {'email': f'seed.musteri{TODAY:%m%d}@example.com', 'password': seed_pw, 'fullName': 'Seed Müştəri'}))
+shopper = shopper or must(call('POST', '/auth/login', {'email': f'seed.musteri{TODAY:%m%d}@example.com', 'password': seed_pw}), 'seed customer')
 for n in range(14):
     info = rnd.choice(list(tour_info.values())); person = person_list(1)[0]
     deps = [d for d in info['pub']['departures'] if d['available'] >= 3]
@@ -312,7 +315,7 @@ for n in range(14):
     body = {'tourId': info['pub']['id'], 'departureId': rnd.choice(deps)['id'], 'adults': adults, 'children': rnd.choice([0, 0, 1]), 'infants': 0,
             'contact': {'name': person[0], 'phone': phone(), 'email': person[1]},
             'travelers': [{'fullName': person[0], 'passengerType': 'ADULT', 'lead': True}], 'note': rnd.choice([None, None, 'Mərkəzə yaxın yerləşmə istərdik', 'Uşaq üçün əlavə yer lazımdır']), 'acceptTerms': True}
-    r = soft(call('POST', '/public/bookings', body))
+    r = soft(call('POST', '/public/bookings', body, shopper['accessToken']))
     if not r: continue
     bid = query(f"select id from bookings where code = '{r['code']}'")
     owner = info['owner']; when = at(created)

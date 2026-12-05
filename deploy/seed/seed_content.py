@@ -40,9 +40,11 @@ for slug, title in TITLES.items():
     st, _ = call('PUT', f'/admin/content/pages/{existing["id"]}', payload, token) if existing else call('POST', '/admin/content/pages', payload, token)
     print(f'legal page {slug}: {st}')
 
-if call('GET', '/public/content/faq')[1]:
-    print('FAQ already has items, left as is')
-else:
-    for item in json.load(open(os.path.join(LEGAL, 'faq.json'), encoding='utf-8')):
-        st, _ = call('POST', '/admin/content/faq', {**item, 'locale': 'az', 'published': True}, token)
-        print('faq:', st, item['question'][:40])
+existing = {x['question']: x for x in (call('GET', '/public/content/faq')[1] or [])}
+for item in json.load(open(os.path.join(LEGAL, 'faq.json'), encoding='utf-8')):
+    payload = {**item, 'locale': 'az', 'published': True}
+    old = existing.get(item['question'])
+    if old and old['answer'] == item['answer']:
+        continue
+    st, _ = call('PUT', f'/admin/content/faq/{old["id"]}', payload, token) if old else call('POST', '/admin/content/faq', payload, token)
+    print('faq:', 'updated' if old else 'added', st, item['question'][:40])

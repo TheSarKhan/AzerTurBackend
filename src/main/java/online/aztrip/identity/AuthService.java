@@ -302,16 +302,19 @@ public class AuthService {
     loader.evictUser(userId);
   }
 
+  /** A password reset link works once and only for this long. */
+  static final Duration RESET_LINK_LIFETIME = Duration.ofMinutes(15);
+
   @Transactional
   public void forgotPassword(UserType type, String emailValue) {
     findByEmail(emailValue, type).filter(u -> !"DISABLED".equals(u.status())).ifPresent(u -> {
       String token = Crypto.randomToken(32);
       jdbc.sql("INSERT INTO user_tokens (id, user_id, kind, token_hash, expires_at) VALUES (:id, :u, 'PASSWORD_RESET', :h, :exp)")
           .param("id", Ids.next()).param("u", u.id()).param("h", Crypto.sha256(token))
-          .param("exp", java.sql.Timestamp.from(Instant.now().plus(Duration.ofHours(2)))).update();
+          .param("exp", java.sql.Timestamp.from(Instant.now().plus(RESET_LINK_LIFETIME))).update();
       email.queue(u.email(), "AzTrip: parolun bərpası",
           "Salam,\n\nParolu yeniləmək üçün keçidə daxil olun:\n" + baseUrl(type) + "/auth/reset-password?token=" + token
-              + "\n\nKeçid 2 saat etibarlıdır. Bu sorğunu siz etməmisinizsə, məktuba məhəl qoymayın.");
+              + "\n\nKeçid " + RESET_LINK_LIFETIME.toMinutes() + " dəqiqə etibarlıdır və yalnız bir dəfə istifadə oluna bilər. Bu sorğunu siz etməmisinizsə, məktuba məhəl qoymayın.");
       audit.log("auth.password_reset_requested", "USER", u.id(), null, null);
     });
   }

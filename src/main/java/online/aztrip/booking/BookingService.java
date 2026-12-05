@@ -101,7 +101,7 @@ public class BookingService {
     if (idempotencyKey != null && !idempotencyKey.isBlank()) jdbc.sql("UPDATE idempotency_keys SET result_id = :r WHERE scope = 'booking' AND key_hash = :h").param("r", id).param("h", Crypto.sha256(idempotencyKey.trim())).update();
 
     notifications.toCompanyWithEmail(companyId, "bookings.view", "booking.new", "Yeni rezervasiya sorğusu", code + " — " + t.title() + " — " + r.contact().name() + " " + r.contact().phone(), props.getUrls().getBusiness() + "/bookings/" + id);
-    String link = props.getUrls().getMarketplace() + "/track-booking?code=" + code;
+    String link = props.getUrls().getMarketplace() + "/account";
     if (r.contact().email() != null && !r.contact().email().isBlank())
       email.queue(r.contact().email(), "AzTrip: sorğunuz qəbul edildi (" + code + ")",
           "Salam " + r.contact().name() + ",\n\n" + t.companyName() + " şirkətinə rezervasiya sorğunuz göndərildi.\nSorğu nömrəsi: " + code + "\nXidmət: " + t.title() + "\nCəmi: " + quote.total() + " " + quote.currency()
@@ -294,7 +294,7 @@ public class BookingService {
 
   private void notifyCustomerOfStatus(UUID bookingId, Locked b, String to, String reason) {
     if (b.contactEmail() == null) return;
-    String link = props.getUrls().getMarketplace() + "/track-booking?code=" + b.code();
+    String link = props.getUrls().getMarketplace() + "/account";
     String subject = switch (to) {
       case "CONFIRMED" -> "AzTrip: rezervasiyanız təsdiqləndi (" + b.code() + ")";
       case "REJECTED" -> "AzTrip: rezervasiya sorğusu qəbul edilmədi (" + b.code() + ")";

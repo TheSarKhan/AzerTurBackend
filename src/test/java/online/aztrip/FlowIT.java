@@ -42,7 +42,7 @@ class FlowIT extends MarketIT {
     // ---- booking (idempotent) ----
     Map<String, Object> body = m("tourId", tourId, "departureId", depId, "adults", 2, "children", 1, "infants", 1, "acceptTerms", true,
         "contact", m("name", "Əli Məmmədov", "phone", "050 111 22 33", "email", "ali@example.com"), "note", "Pəncərə kənarı");
-    var noTerms = post("/api/v1/public/bookings", null, m("tourId", tourId, "departureId", depId, "adults", 1, "acceptTerms", false, "contact", m("name", "X", "phone", "0501112233")));
+    var noTerms = post("/api/v1/public/bookings", customerToken(), m("tourId", tourId, "departureId", depId, "adults", 1, "acceptTerms", false, "contact", m("name", "X", "phone", "0501112233")));
     assertThat(noTerms.status()).as(noTerms.body()).isEqualTo(422);
     var first = callWithKey(body, "key-1");
     assertThat(first.status()).isEqualTo(201);
@@ -84,9 +84,9 @@ class FlowIT extends MarketIT {
     assertThat((BigDecimal) rec[1]).isEqualByComparingTo("70.20"); // 15% of 468.00
 
     // ---- tracking needs the code AND a matching contact ----
-    assertThat(post("/api/v1/public/bookings/track", null, m("code", code, "contact", "0501112233")).status()).isEqualTo(200);
-    assertThat(post("/api/v1/public/bookings/track", null, m("code", code, "contact", "ali@example.com")).status()).isEqualTo(200);
-    assertThat(post("/api/v1/public/bookings/track", null, m("code", code, "contact", "0509999999")).status()).isEqualTo(404);
+    assertThat(post("/api/v1/public/bookings/track", customerToken(), m("code", code, "contact", "0501112233")).status()).isEqualTo(200);
+    assertThat(post("/api/v1/public/bookings/track", customerToken(), m("code", code, "contact", "ali@example.com")).status()).isEqualTo(200);
+    assertThat(post("/api/v1/public/bookings/track", customerToken(), m("code", code, "contact", "0509999999")).status()).isEqualTo(404);
 
     // ---- another company can never see it ----
     Company other = approvedCompany("Xəzər Səyahət", "9876543210");
@@ -96,9 +96,12 @@ class FlowIT extends MarketIT {
     assertThat(post("/api/v1/business/bookings/" + bookingId + "/payments", other.token(), m("amount", 1, "method", "CASH")).status()).isEqualTo(404);
   }
 
+  private String keyCustomer;
+
   private Res callWithKey(Map<String, Object> body, String key) {
+    if (keyCustomer == null) keyCustomer = customerToken();
     try {
-      var b = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/public/bookings").header("Idempotency-Key", key).contentType("application/json").content(toJson(body));
+      var b = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/public/bookings").header("Idempotency-Key", key).header("Authorization", "Bearer " + keyCustomer).contentType("application/json").content(toJson(body));
       var r = mvc.perform(b).andReturn();
       return new Res(r.getResponse().getStatus(), r.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
     } catch (Exception e) {
@@ -123,7 +126,7 @@ class FlowIT extends MarketIT {
       int n = i;
       futures.add(pool.submit(() -> {
         start.await();
-        var r = post("/api/v1/public/bookings", null, m("tourId", tourId, "departureId", depId, "adults", 1, "acceptTerms", true, "contact", m("name", "Müştəri " + n, "phone", "05011100" + String.format("%02d", n))));
+        var r = post("/api/v1/public/bookings", customerToken(), m("tourId", tourId, "departureId", depId, "adults", 1, "acceptTerms", true, "contact", m("name", "Müştəri " + n, "phone", "05011100" + String.format("%02d", n))));
         if (r.status() == 201) ok.incrementAndGet();
         else if (r.status() == 409 && Set.of("NOT_ENOUGH_SEATS", "TOUR_UNAVAILABLE").contains(r.<String>get("$.code"))) full.incrementAndGet();
         else System.out.println("UNEXPECTED " + r.status() + " " + r.body());

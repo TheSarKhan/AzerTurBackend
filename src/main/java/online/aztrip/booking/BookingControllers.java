@@ -10,7 +10,6 @@ import online.aztrip.booking.BookingDtos.*;
 import online.aztrip.booking.BookingQueryService.Filter;
 import online.aztrip.common.PageResponse;
 import online.aztrip.common.Paging;
-import online.aztrip.identity.UserType;
 import online.aztrip.security.CurrentUser;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
@@ -30,12 +29,11 @@ public class BookingControllers {
     private final BookingService service;
     private final BookingQueryService queries;
 
-    /** Guests and signed-in customers book the same way; send an Idempotency-Key header to make retries safe. */
+    /** Signed-in customers only (see SecurityConfig); send an Idempotency-Key header to make retries safe. */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public BookingConfirmation create(@Valid @RequestBody CreateBookingRequest r, @RequestHeader(value = "Idempotency-Key", required = false) String key) {
-      UUID account = CurrentUser.optional().filter(p -> p.type() == UserType.CUSTOMER).map(p -> p.userId()).orElse(null);
-      return service.createPublic(r, key, account);
+      return service.createPublic(r, key, CurrentUser.userId());
     }
 
     @PostMapping("/track")
