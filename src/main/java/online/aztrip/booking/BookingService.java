@@ -130,7 +130,7 @@ public class BookingService {
       String type = t.passengerType() == null ? "ADULT" : t.passengerType();
       if (!Set.of("ADULT", "CHILD", "INFANT").contains(type)) throw ApiException.invalid("travelers", "INVALID_PASSENGER_TYPE", "Səyahətçi növü yanlışdır");
       jdbc.sql("INSERT INTO booking_travelers (id, booking_id, full_name, passenger_type, birth_date, gender, citizenship, passport_number_enc, passport_expiry, is_lead) VALUES (:id, :b, :n, :t, :bd, :g, :cz, :pn, :pe, :l)")
-          .param("id", Ids.next()).param("b", bookingId).param("n", t.fullName().trim()).param("t", type).param("bd", t.birthDate()).param("g", Text.blankToNull(t.gender())).param("cz", Text.blankToNull(t.citizenship()))
+          .param("id", Ids.next()).param("b", bookingId).param("n", t.fullName().trim()).param("t", type).param("bd", online.aztrip.common.Text.requireBirthDate("travelers", t.birthDate(), 0)).param("g", Text.blankToNull(t.gender())).param("cz", Text.blankToNull(t.citizenship()))
           .param("pn", t.passportNumber() == null || t.passportNumber().isBlank() ? null : crypto.encrypt(t.passportNumber().trim())).param("pe", t.passportExpiry()).param("l", leadSet ? t.lead() : i == 0).update();
       i++;
     }

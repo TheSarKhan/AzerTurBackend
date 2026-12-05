@@ -81,7 +81,7 @@ public class CustomerService {
     if (!force) rejectDuplicate(companyId, p, e, null);
     checkAssignee(companyId, r.assignedMemberId());
     jdbc.sql("INSERT INTO customers (id, company_id, full_name, phone, email, birth_date, source, assigned_member_id, notes, search_text) VALUES (:id, :c, :n, :p, :e, :b, :s, :a, :notes, :t)")
-        .param("id", id).param("c", companyId).param("n", name).param("p", p).param("e", e).param("b", r.birthDate()).param("s", source)
+        .param("id", id).param("c", companyId).param("n", name).param("p", p).param("e", e).param("b", Text.requireBirthDate("birthDate", r.birthDate(), 18)).param("s", source)
         .param("a", r.assignedMemberId()).param("notes", Text.blankToNull(r.notes())).param("t", searchText(name, p, e)).update();
     audit.log("customer.created", "CUSTOMER", id, companyId, r.fullName());
     return overview(companyId, id);
@@ -110,7 +110,7 @@ public class CustomerService {
     String source = r.source() == null ? null : r.source();
     if (source != null && !SOURCES.contains(source)) throw ApiException.invalid("source", "INVALID_SOURCE", "Mənbə yanlışdır");
     jdbc.sql("UPDATE customers SET full_name = :n, phone = :p, email = :e, birth_date = :b, source = COALESCE(:s, source), assigned_member_id = :a, notes = :notes, search_text = :t, updated_at = now() WHERE id = :id AND company_id = :c")
-        .param("n", name).param("p", p).param("e", e).param("b", r.birthDate()).param("s", source).param("a", r.assignedMemberId()).param("notes", Text.blankToNull(r.notes()))
+        .param("n", name).param("p", p).param("e", e).param("b", Text.requireBirthDate("birthDate", r.birthDate(), 18)).param("s", source).param("a", r.assignedMemberId()).param("notes", Text.blankToNull(r.notes()))
         .param("t", searchText(name, p, e)).param("id", id).param("c", companyId).update();
     audit.log("customer.updated", "CUSTOMER", id, companyId, null);
     return overview(companyId, id);

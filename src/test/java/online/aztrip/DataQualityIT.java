@@ -54,6 +54,20 @@ class DataQualityIT extends MarketIT {
   }
 
   @Test
+  void birthDatesMustBeBelievable() {
+    Company c = approvedCompany("Doğum Tarixi Tur", "5555555554");
+    String url = "/api/v1/business/customers";
+    var child = post(url, c.token(), m("fullName", "Dünən Doğulan", "phone", "0553334455", "birthDate", LocalDate.now().minusDays(1).toString()));
+    assertThat(child.status()).isEqualTo(422);
+    assertThat((String) child.get("$.code")).isEqualTo("INVALID_BIRTH_DATE");
+    assertThat((String) child.get("$.fields.birthDate")).contains("18");
+    assertThat(post(url, c.token(), m("fullName", "Çox Qoca", "phone", "0553334456", "birthDate", "1800-01-01")).status()).isEqualTo(422);
+    var adult = post(url, c.token(), m("fullName", "Böyük Müştəri", "phone", "0553334457", "birthDate", LocalDate.now().minusYears(18).toString()));
+    assertThat(adult.status()).isEqualTo(201);
+    assertThat(put(url + "/" + adult.get("$.id"), c.token(), m("fullName", "Böyük Müştəri", "phone", "0553334457", "birthDate", LocalDate.now().toString())).status()).isEqualTo(422);
+  }
+
+  @Test
   void manualBookingContactIsCleanedToo() {
     Company c = approvedCompany("Əl ilə Rezerv Tur", "5555555552");
     var bad = post("/api/v1/business/bookings", c.token(), m("source", "PHONE", "contact", m("name", "Nömrə Səhvi", "phone", "abc"), "serviceTitle", "Xüsusi", "currency", "AZN",

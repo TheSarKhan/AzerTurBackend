@@ -77,6 +77,16 @@ public final class Text {
     return p;
   }
 
+  /** A birth date must lie between 120 years ago and `minAge` years ago; null stays null. */
+  public static java.time.LocalDate requireBirthDate(String field, java.time.LocalDate value, int minAge) {
+    if (value == null) return null;
+    var today = java.time.LocalDate.now();
+    if (value.isAfter(today.minusYears(minAge)))
+      throw ApiException.invalid(field, "INVALID_BIRTH_DATE", minAge > 0 ? "Müştəri ən azı " + minAge + " yaşında olmalıdır" : "Doğum tarixi gələcəkdə ola bilməz");
+    if (value.isBefore(today.minusYears(120))) throw ApiException.invalid(field, "INVALID_BIRTH_DATE", "Doğum tarixi düzgün deyil");
+    return value;
+  }
+
   public static String blankToNull(String value) {
     return value == null || value.isBlank() ? null : value.trim();
   }
