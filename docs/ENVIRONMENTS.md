@@ -77,6 +77,13 @@ Backend-in yeni workflow-u `.github/workflows/deploy-env.yml`-dir. Köhnə cədv
 
 **Diqqət:** frontend repo-sunda köhnə `main` deploy-u aktivdir və yalnız `main`-ə push olanda işləyir. `main`-ə yeni kod keçənə qədər ora push etməyin.
 
+## Kəsilməsiz deploy (blue-green)
+
+Hər stack-də bir kiçik `gateway` (nginx) və iki API yuvası var: `api-blue`, `api-green`. Yalnız gateway port açır (`127.0.0.1:8211` / `8212`), serverin nginx-i ona baxır.
+Deploy: yeni versiya boş yuvada qalxır → sağlam olanda gateway ona yönəlir (`nginx -s reload`, işləyən sorğular tamamlanır) → köhnə yuva dayanır. Yeni versiya sağlam olmasa, heç nə dəyişmir.
+Aktiv yuva `/opt/aztrip-<env>/active` faylındadır. `sudo` və ya host nginx dəyişikliyi tələb olunmur.
+**Diqqət:** keçid zamanı köhnə və yeni versiya eyni bazada qısa müddət birlikdə işləyir, ona görə sxem dəyişikliyi geriyə uyğun olmalıdır.
+
 ## Verilənlər və təhlükəsizlik qaydaları
 
 - Prod bazası yalnız Prod `.env`-dəki parolla açılır, port xaricə açıq deyil (yalnız `127.0.0.1`).
