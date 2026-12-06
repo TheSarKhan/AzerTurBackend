@@ -6,7 +6,6 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import online.aztrip.common.PageResponse;
 import online.aztrip.common.Paging;
-import online.aztrip.identity.UserType;
 import online.aztrip.request.RequestDtos.*;
 import online.aztrip.security.CurrentUser;
 import org.springframework.http.CacheControl;
@@ -27,7 +26,7 @@ public class TravelRequestControllers {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Created create(@Valid @RequestBody CreateRequest r) {
-      UUID user = CurrentUser.optional().filter(p -> p.type() == UserType.CUSTOMER).map(p -> p.userId()).orElse(null);
+      UUID user = CurrentUser.userId();
       return service.create(r, user);
     }
 

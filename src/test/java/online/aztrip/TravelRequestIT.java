@@ -11,19 +11,21 @@ class TravelRequestIT extends MarketIT {
 
   @Test
   void requestOfferSelectionCreatesBookingAndSharesContactOnlyWithTheChosenCompany() {
+    String customer = customerToken();
     Company a = approvedCompany("Bosfor Tur", "1111111111");
     Company b = approvedCompany("Antalya Yolları", "2222222222");
     // The request goes to at most 10 randomly ordered companies and every IT adds companies to the one shared database,
     // so without this the two companies above would sometimes miss the draw.
     jdbc.sql("UPDATE system_config SET value = '1000' WHERE key = 'travel_request.max_companies'").update();
 
-    var created = post("/api/v1/public/travel-requests", null, m("categoryId", categoryId("INTERNATIONAL_TOUR"), "destinationCityId", cityId("istanbul"), "destinationCountryId", countryOfCity("istanbul"),
+    assertThat(post("/api/v1/public/travel-requests", null, m("categoryId", categoryId("VISA"), "destinationText", "Almaniya", "adults", 1, "contactName", "Qonaq", "contactPhone", "0501112233", "consentShare", true)).status()).isEqualTo(401); // no guest requests
+    var created = post("/api/v1/public/travel-requests", customer, m("categoryId", categoryId("INTERNATIONAL_TOUR"), "destinationCityId", cityId("istanbul"), "destinationCountryId", countryOfCity("istanbul"),
         "dateFrom", LocalDate.now().plusDays(40).toString(), "dateTo", LocalDate.now().plusDays(45).toString(), "adults", 2, "children", 1, "budgetMax", 1500, "currency", "USD",
         "contactName", "Leyla Həsənova", "contactPhone", "055 777 88 99", "contactEmail", "leyla@example.com", "consentShare", true));
     assertThat(created.status()).isEqualTo(201);
     String token = created.get("$.accessToken");
     assertThat((Integer) created.get("$.companiesNotified")).isGreaterThanOrEqualTo(2);
-    assertThat(post("/api/v1/public/travel-requests", null, m("categoryId", categoryId("VISA"), "destinationText", "Almaniya", "adults", 1, "contactName", "X", "contactPhone", "0501112233", "consentShare", false)).status()).isEqualTo(422);
+    assertThat(post("/api/v1/public/travel-requests", customer, m("categoryId", categoryId("VISA"), "destinationText", "Almaniya", "adults", 1, "contactName", "X", "contactPhone", "0501112233", "consentShare", false)).status()).isEqualTo(422);
 
     // Companies see the requirement but never the requester's identity.
     var list = get("/api/v1/business/requests?state=open", a.token());
@@ -40,7 +42,7 @@ class TravelRequestIT extends MarketIT {
     assertThat(offerB.status()).isEqualTo(200);
     assertThat(put("/api/v1/business/requests/" + requestId + "/offer", b.token(), m("title", "İstanbul ekonom", "price", 1000, "currency", "USD", "nights", 5)).status()).isEqualTo(200); // update, not a second offer
 
-    var requester = get("/api/v1/public/travel-requests/" + token, null);
+    var requester = get("/api/v1/public/travel-requests/" + token, customer);
     assertThat(requester.status()).isEqualTo(200);
     assertThat((String) requester.get("$.request.status")).isEqualTo("OFFERS_RECEIVED");
     List<Map<String, Object>> offers = requester.get("$.offers");
@@ -48,7 +50,7 @@ class TravelRequestIT extends MarketIT {
     assertThat(offers.get(0).get("price").toString()).startsWith("1000"); // cheapest first
     String chosen = (String) offers.stream().filter(o -> "Sultan Palace".equals(o.get("hotelName"))).findFirst().orElseThrow().get("id");
 
-    var selected = post("/api/v1/public/travel-requests/" + token + "/offers/" + chosen + "/select", null, null);
+    var selected = post("/api/v1/public/travel-requests/" + token + "/offers/" + chosen + "/select", customer, null);
     assertThat(selected.status()).isEqualTo(200);
     String code = selected.get("$.bookingCode");
 
@@ -61,7 +63,7 @@ class TravelRequestIT extends MarketIT {
     assertThat((Boolean) shared.get("$.contactShared")).isTrue();
     assertThat((String) shared.get("$.contactName")).isEqualTo("Leyla Həsənova");
     assertThat(get("/api/v1/business/requests/" + requestId, b.token()).<Boolean>get("$.contactShared")).isFalse();
-    assertThat(post("/api/v1/public/travel-requests/" + token + "/offers/" + chosen + "/select", null, null).status()).isEqualTo(409);
+    assertThat(post("/api/v1/public/travel-requests/" + token + "/offers/" + chosen + "/select", customer, null).status()).isEqualTo(409);
     // marketplace sourced booking carries a commission snapshot
     var comm = jdbc.sql("SELECT percent FROM commission_records cr JOIN bookings bk ON bk.id = cr.booking_id WHERE bk.code = :c").param("c", code).query(java.math.BigDecimal.class).single();
     assertThat(comm).isEqualByComparingTo("15");

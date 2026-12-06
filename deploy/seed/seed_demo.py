@@ -340,7 +340,7 @@ created_requests = []
 for k, (cat, dest, notes, budget, adults, children) in enumerate(REQUESTS):
     person = person_list(1)[0]
     r = soft(call('POST', '/public/travel-requests', {'categoryId': cats[cat], 'destinationText': dest, 'originText': 'Bakı', 'dateFrom': (TODAY + timedelta(days=30 + k * 9)).isoformat(), 'dateTo': (TODAY + timedelta(days=36 + k * 9)).isoformat(),
-                                                    'flexibleDays': 3, 'adults': adults, 'children': children, 'budgetMax': budget, 'currency': 'AZN', 'notes': notes, 'contactName': person[0], 'contactPhone': phone(), 'contactEmail': person[1], 'consentShare': True}))
+                                                    'flexibleDays': 3, 'adults': adults, 'children': children, 'budgetMax': budget, 'currency': 'AZN', 'notes': notes, 'contactName': person[0], 'contactPhone': phone(), 'contactEmail': person[1], 'consentShare': True}, shopper['accessToken']))
     if r: created_requests.append((r['code'], r['accessToken'], dest))
 offered = 0
 for idx, (code, token, dest) in enumerate(created_requests[:3]):
@@ -351,9 +351,9 @@ for idx, (code, token, dest) in enumerate(created_requests[:3]):
         offered += bool(o)
 if created_requests:
     code, token, _ = created_requests[0]
-    view = soft(call('GET', f'/public/travel-requests/{token}'))
+    view = soft(call('GET', f'/public/travel-requests/{token}', None, shopper['accessToken']))
     if view and view['offers']:
-        soft(call('POST', f'/public/travel-requests/{token}/offers/{view["offers"][0]["id"]}/select'))
+        soft(call('POST', f'/public/travel-requests/{token}/offers/{view["offers"][0]["id"]}/select', None, shopper['accessToken']))
 print(f'travel requests: {len(created_requests)} with {offered} offers (one offer selected)')
 
 # ----------------------------------------------------------------------------------------------------------- move history back in time
