@@ -35,6 +35,7 @@ public class ReferenceController {
   public record CountryRequest(@NotBlank @Size(min = 2, max = 2) String code, @NotBlank @Size(max = 100) String nameAz, @NotBlank @Size(max = 100) String nameEn, @NotBlank @Size(max = 100) String nameRu, boolean active) {}
   public record CategoryUpdate(@NotBlank @Size(max = 100) String nameAz, @NotBlank @Size(max = 100) String nameEn, @NotBlank @Size(max = 100) String nameRu, boolean active) {}
   public record RateRequest(@NotNull @DecimalMin("0.000001") BigDecimal rateToAzn, boolean active) {}
+  public record LanguageRequest(boolean active, boolean isDefault) {}
   public record ConfigRequest(@NotBlank @Size(max = 500) String value) {}
   public record ConfigView(String key, String value, String description) {}
 
@@ -119,6 +120,26 @@ public class ReferenceController {
     public List<CurrencyView> allCurrencies() {
       return jdbc.sql("SELECT * FROM currencies ORDER BY code").query((rs, n) -> new CurrencyView(rs.getString("code"), rs.getString("name"), rs.getString("symbol"),
           rs.getBigDecimal("rate_to_azn"), rs.getBoolean("active"))).list();
+    }
+
+    @GetMapping("/languages")
+    @PreAuthorize("hasAuthority('platform.config.manage')")
+    public List<LanguageView> allLanguages() {
+      return jdbc.sql("SELECT * FROM languages ORDER BY is_default DESC, code").query((rs, n) -> new LanguageView(rs.getString("code"), rs.getString("name"), rs.getBoolean("active"), rs.getBoolean("is_default"))).list();
+    }
+
+    @PutMapping("/languages/{code}")
+    @PreAuthorize("hasAuthority('platform.config.manage')")
+    @Transactional
+    public LanguageView setLanguage(@PathVariable String code, @RequestBody LanguageRequest r) {
+      if (r.isDefault() && !r.active()) throw ApiException.invalid("active", "DEFAULT_LANGUAGE_INACTIVE", "Əsas dil deaktiv edilə bilməz");
+      Boolean wasDefault = jdbc.sql("SELECT is_default FROM languages WHERE code = :c").param("c", code).query(Boolean.class).optional()
+          .orElseThrow(() -> ApiException.notFound("LANGUAGE_NOT_FOUND", "Dil tapılmadı"));
+      if (wasDefault && !r.isDefault()) throw ApiException.invalid("isDefault", "DEFAULT_REQUIRED", "Əsas dili dəyişmək üçün başqa dili əsas edin");
+      if (r.isDefault()) jdbc.sql("UPDATE languages SET is_default = false WHERE is_default AND code <> :c").param("c", code).update();
+      jdbc.sql("UPDATE languages SET active = :a, is_default = :d WHERE code = :c").param("a", r.active()).param("d", r.isDefault()).param("c", code).update();
+      audit.log("language.updated", "LANGUAGE", code, null, r.active() + "/" + r.isDefault());
+      return allLanguages().stream().filter(l -> l.code().equals(code)).findFirst().orElseThrow();
     }
 
     @PutMapping("/config/{key}")

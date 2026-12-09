@@ -27,4 +27,31 @@ class AdminStage4IT extends MarketIT {
       assertThat(r.body()).as(p).isNotEqualTo("[]");
     }
   }
+
+  @Test
+  void adminExportsListsAsCsvAndItIsAudited() {
+    String admin = adminToken();
+    String owner = approvedCompany("Eksport Tur", "x").token();
+    for (String t : new String[] {"companies", "customers", "bookings", "commission-records", "audit"}) {
+      var r = get("/api/v1/admin/export/" + t, admin);
+      assertThat(r.status()).as(t).isEqualTo(200);
+      assertThat(r.body()).as(t).startsWith("\uFEFF\"");
+      assertThat(get("/api/v1/admin/export/" + t, owner).status()).as(t + " owner").isIn(401, 403);
+    }
+    assertThat(get("/api/v1/admin/export/companies", admin).body()).contains("Eksport Tur");
+    assertThat(jdbc.sql("SELECT count(*) FROM audit_logs WHERE action = 'export.downloaded'").query(Integer.class).single()).isGreaterThanOrEqualTo(5);
+  }
+
+  @Test
+  void languagesCanBeToggledButTheDefaultStaysActiveAndUnique() {
+    String admin = adminToken();
+    var all = get("/api/v1/admin/reference/languages", admin);
+    assertThat(all.status()).isEqualTo(200);
+    assertThat(put("/api/v1/admin/reference/languages/az", admin, m("active", false, "isDefault", true)).status()).isEqualTo(422);
+    assertThat(put("/api/v1/admin/reference/languages/az", admin, m("active", true, "isDefault", false)).status()).isEqualTo(422);
+    assertThat(put("/api/v1/admin/reference/languages/xx", admin, m("active", true, "isDefault", false)).status()).isEqualTo(404);
+    assertThat(put("/api/v1/admin/reference/languages/en", admin, m("active", true, "isDefault", false)).status()).isEqualTo(200);
+    assertThat(put("/api/v1/admin/reference/languages/en", admin, m("active", false, "isDefault", false)).status()).isEqualTo(200);
+    assertThat(jdbc.sql("SELECT count(*) FROM languages WHERE is_default").query(Integer.class).single()).isEqualTo(1);
+  }
 }
