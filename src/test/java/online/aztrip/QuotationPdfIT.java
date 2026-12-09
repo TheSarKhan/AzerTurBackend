@@ -18,9 +18,10 @@ class QuotationPdfIT extends MarketIT {
     Company other = approvedCompany("Başqa Tur", "5555555555");
     String customerId = post("/api/v1/business/customers", c.token(), m("fullName", "Leyla Həsənova", "phone", "0551234567", "source", "PHONE")).get("$.id");
     var q = post("/api/v1/business/quotations", c.token(), m("title", "Şəki 2 gün", "customerId", customerId, "currency", "AZN", "notes", "Qeyd", "terms", "Şərt", "options", List.of(
-        m("title", "Standart", "items", List.of(m("description", "Otel", "quantity", 2, "unitPrice", 150.5), m("description", "Transfer", "quantity", 1, "unitPrice", 80))))));
+        m("title", "Standart", "inclusions", List.of("Otel", "Transfer", " otel  "), "items", List.of(m("description", "Otel", "quantity", 2, "unitPrice", 150.5), m("description", "Transfer", "quantity", 1, "unitPrice", 80))))));
     assertThat(q.status()).isEqualTo(201);
     String id = q.get("$.id");
+    assertThat(q.<List<String>>get("$.options[0].inclusions")).containsExactly("Otel", "Transfer"); // trimmed, de-duplicated, order kept
 
     var draft = download("/api/v1/business/quotations/" + id + "/pdf", c.token());
     assertThat(draft.getStatus()).isEqualTo(200);

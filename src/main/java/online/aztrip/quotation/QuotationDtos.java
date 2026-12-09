@@ -15,7 +15,7 @@ public final class QuotationDtos {
 
   public record OptionRequest(
       @NotBlank @Size(max = 200) String title, @Size(max = 5000) String description, @Size(max = 80) String duration, UUID tourId, LocalDate startDate, LocalDate endDate,
-      @Min(1) @Max(500) Integer travelers, boolean recommended, @NotEmpty @Valid List<ItemRequest> items) {}
+      @Min(1) @Max(500) Integer travelers, boolean recommended, @Size(max = 30) List<@NotBlank @Size(max = 120) String> inclusions, @NotEmpty @Valid List<ItemRequest> items) {}
 
   public record QuotationRequest(
       @NotBlank @Size(max = 200) String title, UUID customerId, UUID leadId, @NotBlank @Size(min = 3, max = 3) String currency, @Size(max = 5000) String notes, @Size(max = 5000) String terms,
@@ -23,7 +23,7 @@ public final class QuotationDtos {
 
   public record ItemView(String description, int quantity, BigDecimal unitPrice, BigDecimal total) {}
 
-  public record OptionView(UUID id, String title, String description, String duration, UUID tourId, LocalDate startDate, LocalDate endDate, Integer travelers, boolean recommended, BigDecimal total, List<ItemView> items) {}
+  public record OptionView(UUID id, String title, String description, String duration, UUID tourId, LocalDate startDate, LocalDate endDate, Integer travelers, boolean recommended, BigDecimal total, List<String> inclusions, List<ItemView> items) {}
 
   public record BankView(String bankName, String accountHolder, String iban, String currency) {}
 

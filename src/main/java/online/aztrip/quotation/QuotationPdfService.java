@@ -263,6 +263,14 @@ public class QuotationPdfService {
       m.setSpacingBefore(3);
       head.addElement(m);
     }
+    if (o.inclusions() != null && !o.inclusions().isEmpty()) {
+      Paragraph inc = new Paragraph();
+      inc.setLeading(13);
+      inc.setSpacingBefore(6);
+      inc.add(new Chunk("Daxildir:  ", f.b(9, PRIMARY)));
+      inc.add(new Chunk(String.join("   •   ", o.inclusions()), f.r(9.5f, FG)));
+      head.addElement(inc);
+    }
     if (notBlank(o.description())) {
       Paragraph d = new Paragraph(o.description().strip(), f.r(9.5f, FG2));
       d.setLeading(13);

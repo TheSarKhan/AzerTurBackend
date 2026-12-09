@@ -73,14 +73,28 @@ public class QuotationService {
       BigDecimal total = o.items().stream().map(i -> i.unitPrice().multiply(BigDecimal.valueOf(i.quantity()))).reduce(BigDecimal.ZERO, BigDecimal::add);
       boolean rec = o.recommended() && !recommendedSeen;
       recommendedSeen |= rec;
-      jdbc.sql("INSERT INTO quotation_options (id, quotation_id, position, title, description, duration, tour_id, start_date, end_date, travelers, recommended, total) VALUES (:id, :q, :p, :t, :d, :du, :tour, :s, :e, :tr, :r, :tot)")
+      jdbc.sql("INSERT INTO quotation_options (id, quotation_id, position, title, description, duration, tour_id, start_date, end_date, travelers, recommended, total, inclusions) VALUES (:id, :q, :p, :t, :d, :du, :tour, :s, :e, :tr, :r, :tot, :inc)")
           .param("id", oid).param("q", quotationId).param("p", pos++).param("t", o.title().trim()).param("d", Text.blankToNull(o.description())).param("du", Text.blankToNull(o.duration())).param("tour", o.tourId())
-          .param("s", o.startDate()).param("e", o.endDate()).param("tr", o.travelers()).param("r", rec).param("tot", total).update();
+          .param("s", o.startDate()).param("e", o.endDate()).param("tr", o.travelers()).param("r", rec).param("tot", total).param("inc", joinInclusions(o.inclusions())).update();
       int ip = 0;
       for (ItemRequest i : o.items())
         jdbc.sql("INSERT INTO quotation_items (id, option_id, position, description, quantity, unit_price, total) VALUES (:id, :o, :p, :d, :q, :u, :t)")
             .param("id", Ids.next()).param("o", oid).param("p", ip++).param("d", i.description().trim()).param("q", i.quantity()).param("u", i.unitPrice()).param("t", i.unitPrice().multiply(BigDecimal.valueOf(i.quantity()))).update();
     }
+  }
+
+  private static String joinInclusions(List<String> list) {
+    if (list == null) return null;
+    var unique = new java.util.LinkedHashMap<String, String>(); // case-insensitive, first spelling wins
+    for (String x : list) {
+      String t = x == null ? "" : x.replaceAll("\\s+", " ").trim();
+      if (!t.isEmpty()) unique.putIfAbsent(t.toLowerCase(java.util.Locale.ROOT), t);
+    }
+    return unique.isEmpty() ? null : String.join("\n", unique.values());
+  }
+
+  private static List<String> splitInclusions(String stored) {
+    return stored == null || stored.isBlank() ? List.of() : List.of(stored.split("\\n"));
   }
 
   private String statusOf(UUID companyId, UUID id) {
@@ -109,7 +123,7 @@ public class QuotationService {
   @Transactional
   public QuotationView duplicate(UUID companyId, UUID id) {
     QuotationView q = view(companyId, id);
-    List<OptionRequest> options = q.options().stream().map(o -> new OptionRequest(o.title(), o.description(), o.duration(), o.tourId(), o.startDate(), o.endDate(), o.travelers(), o.recommended(),
+    List<OptionRequest> options = q.options().stream().map(o -> new OptionRequest(o.title(), o.description(), o.duration(), o.tourId(), o.startDate(), o.endDate(), o.travelers(), o.recommended(), o.inclusions(),
         o.items().stream().map(i -> new ItemRequest(i.description(), i.quantity(), i.unitPrice())).toList())).toList();
     return create(companyId, new QuotationRequest(q.title() + " (kopya)", q.customerId(), q.leadId(), q.currency(), q.notes(), q.terms(), null, options));
   }
@@ -276,13 +290,13 @@ public class QuotationService {
           return m;
         }).optional().orElseThrow(() -> ApiException.notFound("QUOTATION_NOT_FOUND", "Təklif tapılmadı"));
     List<OptionView> options = new ArrayList<>();
-    record Opt(UUID id, String title, String description, String duration, UUID tourId, LocalDate start, LocalDate end, Integer travelers, boolean rec, BigDecimal total) {}
-    List<Opt> opts = jdbc.sql("SELECT id, title, description, duration, tour_id, start_date, end_date, travelers, recommended, total FROM quotation_options WHERE quotation_id = :q ORDER BY position").param("q", id)
-        .query((rs, n) -> new Opt(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getObject(5, UUID.class), rs.getObject(6, LocalDate.class), rs.getObject(7, LocalDate.class), (Integer) rs.getObject(8), rs.getBoolean(9), rs.getBigDecimal(10))).list();
+    record Opt(UUID id, String title, String description, String duration, UUID tourId, LocalDate start, LocalDate end, Integer travelers, boolean rec, BigDecimal total, String inclusions) {}
+    List<Opt> opts = jdbc.sql("SELECT id, title, description, duration, tour_id, start_date, end_date, travelers, recommended, total, inclusions FROM quotation_options WHERE quotation_id = :q ORDER BY position").param("q", id)
+        .query((rs, n) -> new Opt(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getObject(5, UUID.class), rs.getObject(6, LocalDate.class), rs.getObject(7, LocalDate.class), (Integer) rs.getObject(8), rs.getBoolean(9), rs.getBigDecimal(10), rs.getString(11))).list();
     for (Opt o : opts) {
       List<ItemView> items = jdbc.sql("SELECT description, quantity, unit_price, total FROM quotation_items WHERE option_id = :o ORDER BY position").param("o", o.id())
           .query((rs, n) -> new ItemView(rs.getString(1), rs.getInt(2), rs.getBigDecimal(3), rs.getBigDecimal(4))).list();
-      options.add(new OptionView(o.id(), o.title(), o.description(), o.duration(), o.tourId(), o.start(), o.end(), o.travelers(), o.rec(), o.total(), items));
+      options.add(new OptionView(o.id(), o.title(), o.description(), o.duration(), o.tourId(), o.start(), o.end(), o.travelers(), o.rec(), o.total(), splitInclusions(o.inclusions()), items));
     }
     Brand brand = jdbc.sql("SELECT brand_name, legal_name, voen, logo_file_id, phone, email, address, website FROM companies WHERE id = :c").param("c", companyId)
         .query((rs, n) -> new Brand(rs.getString(1), rs.getString(2), rs.getString(3), rs.getObject(4, UUID.class), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8),

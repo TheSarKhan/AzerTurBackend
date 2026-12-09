@@ -28,8 +28,8 @@ class QuotationPdfServiceTest {
     List<ItemView> items = new java.util.ArrayList<>();
     for (int i = 1; i <= itemsPerOption; i++)
       items.add(new ItemView("Xidmət " + i + ": otel, transfer və ekskursiya (ə ğ ı ö ş ç ü)", i % 3 + 1, new BigDecimal("125.50"), new BigDecimal("125.50").multiply(BigDecimal.valueOf(i % 3 + 1))));
-    OptionView economy = new OptionView(UUID.randomUUID(), "Ekonom paket", "Üç ulduzlu otel, səhər yeməyi daxildir. Ağır çantalar üçün əlavə ödəniş yoxdur.", "3 gün / 2 gecə", null, LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 22), 4, false, new BigDecimal("1200"), items);
-    OptionView premium = new OptionView(UUID.randomUUID(), "Premium paket", null, null, null, null, null, null, true, new BigDecimal("2890.75"), List.of(new ItemView("Beş ulduzlu otel", 1, new BigDecimal("2890.75"), new BigDecimal("2890.75"))));
+    OptionView economy = new OptionView(UUID.randomUUID(), "Ekonom paket", "Üç ulduzlu otel, səhər yeməyi daxildir. Ağır çantalar üçün əlavə ödəniş yoxdur.", "3 gün / 2 gecə", null, LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 22), 4, false, new BigDecimal("1200"), List.of("Otel", "Səhər yeməyi", "Transfer", "Bələdçi"), items);
+    OptionView premium = new OptionView(UUID.randomUUID(), "Premium paket", null, null, null, null, null, null, true, new BigDecimal("2890.75"), List.of(), List.of(new ItemView("Beş ulduzlu otel", 1, new BigDecimal("2890.75"), new BigDecimal("2890.75"))));
     Brand brand = new Brand("Qafqaz Tur", "Qafqaz Tur MMC", "1234567890", null, "+994 50 123 45 67", "info@qafqaztur.az", "Bakı, Nizami küç. 10", "https://qafqaztur.az", List.of(new BankView("Kapital Bank", "Qafqaz Tur MMC", "AZ21NABZ00000000137010001944", "AZN")));
     return new QuotationView(UUID.randomUUID(), "Q-2026-1001", "Qəbələ və Şəki turu, 4 nəfər", "DRAFT", UUID.randomUUID(), "Əliyev Rəşad", null, null, null, "AZN", "Qiymətlər 4 nəfər üçündür.\nÖdəniş: 50% öncədən.", "Ləğv edildikdə 3 gün öncədən xəbər verilməlidir.",
         LocalDate.of(2026, 12, 31), null, null, null, null, null, null, Instant.parse("2026-12-09T10:00:00Z"), List.of(economy, premium), brand, null);
