@@ -227,6 +227,12 @@ public class PlatformControllers {
       return services.savePage(id, r);
     }
 
+    @GetMapping("/content/faq")
+    @PreAuthorize("hasAuthority('platform.content.manage')")
+    public List<FaqView> adminFaq() {
+      return services.adminFaq();
+    }
+
     @PostMapping("/content/faq")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('platform.content.manage')")

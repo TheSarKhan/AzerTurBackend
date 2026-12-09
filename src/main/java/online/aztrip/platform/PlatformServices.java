@@ -45,6 +45,12 @@ public class PlatformServices {
   }
 
   @Transactional(readOnly = true)
+  public List<FaqView> adminFaq() {
+    return jdbc.sql("SELECT * FROM faq_items ORDER BY locale, audience, position, question")
+        .query((rs, n) -> new FaqView(rs.getObject("id", UUID.class), rs.getString("locale"), rs.getString("audience"), rs.getString("question"), rs.getString("answer"), rs.getInt("position"), rs.getBoolean("published"))).list();
+  }
+
+  @Transactional(readOnly = true)
   public List<PageView> adminPages() {
     return jdbc.sql("SELECT * FROM content_pages ORDER BY kind, position, slug").query(PAGE).list();
   }

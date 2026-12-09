@@ -93,6 +93,34 @@ public class ReferenceController {
       return jdbc.sql("SELECT key, value, description FROM system_config ORDER BY key").query((rs, n) -> new ConfigView(rs.getString(1), rs.getString(2), rs.getString(3))).list();
     }
 
+    @GetMapping("/categories")
+    @PreAuthorize("hasAuthority('platform.config.manage')")
+    public List<CategoryView> allCategories() {
+      return jdbc.sql("SELECT * FROM service_categories ORDER BY sort_order").query((rs, n) -> new CategoryView(rs.getObject("id", UUID.class), rs.getString("code"),
+          rs.getString("slug"), rs.getString("name_az"), rs.getString("name_en"), rs.getString("name_ru"), rs.getString("mode"), rs.getBoolean("active"))).list();
+    }
+
+    @GetMapping("/countries")
+    @PreAuthorize("hasAuthority('platform.config.manage')")
+    public List<CountryView> allCountries() {
+      return jdbc.sql("SELECT * FROM countries ORDER BY sort_order, name_az").query((rs, n) -> new CountryView(rs.getObject("id", UUID.class), rs.getString("code"),
+          rs.getString("slug"), rs.getString("name_az"), rs.getString("name_en"), rs.getString("name_ru"), rs.getBoolean("active"))).list();
+    }
+
+    @GetMapping("/cities")
+    @PreAuthorize("hasAuthority('platform.config.manage')")
+    public List<CityView> allCities() {
+      return jdbc.sql("SELECT * FROM cities ORDER BY name_az").query((rs, n) -> new CityView(rs.getObject("id", UUID.class), rs.getObject("country_id", UUID.class), rs.getString("slug"), rs.getString("name_az"),
+          rs.getString("name_en"), rs.getString("name_ru"), rs.getBigDecimal("latitude"), rs.getBigDecimal("longitude"), rs.getBoolean("popular"), rs.getBoolean("active"))).list();
+    }
+
+    @GetMapping("/currencies")
+    @PreAuthorize("hasAuthority('platform.config.manage')")
+    public List<CurrencyView> allCurrencies() {
+      return jdbc.sql("SELECT * FROM currencies ORDER BY code").query((rs, n) -> new CurrencyView(rs.getString("code"), rs.getString("name"), rs.getString("symbol"),
+          rs.getBigDecimal("rate_to_azn"), rs.getBoolean("active"))).list();
+    }
+
     @PutMapping("/config/{key}")
     @PreAuthorize("hasAuthority('platform.config.manage')")
     @Transactional
