@@ -10,6 +10,9 @@ import online.aztrip.common.Paging;
 import online.aztrip.quotation.QuotationDtos.*;
 import online.aztrip.security.CurrentUser;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -17,6 +20,16 @@ import org.springframework.web.bind.annotation.*;
 
 public class QuotationControllers {
   private QuotationControllers() {}
+
+  /** A PDF as a download; never cached, because the offer can change or be withdrawn. */
+  static ResponseEntity<byte[]> attachment(QuotationPdfService.Pdf pdf) {
+    return ResponseEntity.ok()
+        .contentType(MediaType.APPLICATION_PDF)
+        .cacheControl(CacheControl.noStore())
+        .header("X-Content-Type-Options", "nosniff")
+        .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(pdf.filename(), java.nio.charset.StandardCharsets.UTF_8).build().toString())
+        .body(pdf.bytes());
+  }
 
   @RestController
   @RequestMapping("/api/v1/business/quotations")
@@ -71,6 +84,18 @@ public class QuotationControllers {
       return service.send(CurrentUser.approvedCompanyId(), id);
     }
 
+    @GetMapping("/{id}/pdf")
+    @PreAuthorize("hasAuthority('quotations.view')")
+    public ResponseEntity<byte[]> pdf(@PathVariable UUID id) {
+      return attachment(service.businessPdf(CurrentUser.companyId(), id));
+    }
+
+    @PostMapping("/{id}/link")
+    @PreAuthorize("hasAuthority('quotations.send')")
+    public SendResult link(@PathVariable UUID id) {
+      return service.relink(CurrentUser.approvedCompanyId(), id);
+    }
+
     @PostMapping("/{id}/withdraw")
     @PreAuthorize("hasAuthority('quotations.send')")
     public QuotationView withdraw(@PathVariable UUID id) {
@@ -94,6 +119,11 @@ public class QuotationControllers {
     @GetMapping("/{token}")
     public ResponseEntity<PublicOffer> view(@PathVariable String token) {
       return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.publicView(token));
+    }
+
+    @GetMapping("/{token}/pdf")
+    public ResponseEntity<byte[]> pdf(@PathVariable String token) {
+      return attachment(service.publicPdf(token));
     }
 
     @PostMapping("/{token}/accept")

@@ -70,6 +70,17 @@ public abstract class BaseIT {
     }
   }
 
+  /** For binary downloads (PDF): the status, headers and raw bytes. */
+  protected org.springframework.mock.web.MockHttpServletResponse download(String path, String token) {
+    try {
+      MockHttpServletRequestBuilder b = MockMvcRequestBuilders.get(path);
+      if (token != null) b.header("Authorization", "Bearer " + token);
+      return mvc.perform(b).andReturn().getResponse();
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   protected Res get(String path, String token) { return call("GET", path, token, null); }
   protected Res post(String path, String token, Object body) { return call("POST", path, token, body); }
   protected Res put(String path, String token, Object body) { return call("PUT", path, token, body); }

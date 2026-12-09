@@ -29,6 +29,7 @@ public class QuotationService {
   private final NotificationService notifications;
   private final EmailService email;
   private final AppProperties props;
+  private final QuotationPdfService pdf;
 
   // ---------------- drafting ----------------
   @Transactional
@@ -150,6 +151,41 @@ public class QuotationService {
     jdbc.sql("UPDATE quotations SET status = 'DRAFT', token_hash = NULL, updated_at = now() WHERE id = :id").param("id", id).update();
     audit.log("quotation.withdrawn", "QUOTATION", id, companyId, null);
     return view(companyId, id);
+  }
+
+  /**
+   * The public link is stored only as a hash, so it can be shown once, at send time. When the company needs it again
+   * (to paste into WhatsApp, say) a new link is issued; the previous one stops working.
+   */
+  @Transactional
+  public SendResult relink(UUID companyId, UUID id) {
+    String status = statusOf(companyId, id);
+    if (!Set.of("SENT", "VIEWED", "ACCEPTED", "REJECTED", "CONVERTED").contains(status)) throw ApiException.conflict("INVALID_STATUS", "Təklif bu statusda göndərilməyib");
+    String token = Crypto.randomToken(32);
+    jdbc.sql("UPDATE quotations SET token_hash = :h, updated_at = now() WHERE id = :id").param("h", Crypto.sha256(token)).param("id", id).update();
+    audit.log("quotation.relinked", "QUOTATION", id, companyId, null);
+    return new SendResult(view(companyId, id), props.getUrls().getMarketplace() + "/offers/" + token);
+  }
+
+  // ---------------- PDF ----------------
+  private java.time.LocalDate issuedOn(QuotationView v) {
+    Instant at = v.sentAt() != null ? v.sentAt() : v.createdAt();
+    return at == null ? null : at.atZone(java.time.ZoneId.of("Asia/Baku")).toLocalDate();
+  }
+
+  @Transactional(readOnly = true)
+  public QuotationPdfService.Pdf businessPdf(UUID companyId, UUID id) {
+    QuotationView v = view(companyId, id);
+    return pdf.render(v, issuedOn(v));
+  }
+
+  /** What the customer downloads from the offer page. Opening it counts as viewing, exactly like the page. */
+  @Transactional
+  public QuotationPdfService.Pdf publicPdf(String token) {
+    publicView(token);
+    Link l = byToken(token);
+    QuotationView v = view(l.companyId(), l.id());
+    return pdf.render(v, issuedOn(v));
   }
 
   private record Link(UUID id, UUID companyId, String status, LocalDate validUntil) {}
