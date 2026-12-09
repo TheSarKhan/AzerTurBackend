@@ -162,6 +162,12 @@ public class CompanyControllers {
       return service.review(id, r.action(), r.reason());
     }
 
+    @PostMapping("/{id}/verify-email")
+    @PreAuthorize("hasAuthority('platform.companies.review')")
+    public CompanyView verifyEmail(@PathVariable UUID id) {
+      return service.verifyOwnerEmail(id);
+    }
+
     @PostMapping("/{id}/documents/{documentId}/review")
     @PreAuthorize("hasAuthority('platform.companies.review')")
     public DocumentView reviewDocument(@PathVariable UUID id, @PathVariable UUID documentId, @Valid @RequestBody DocumentReviewRequest r) {

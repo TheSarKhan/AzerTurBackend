@@ -318,6 +318,17 @@ public class CompanyService {
     return jdbc.sql(sql).param("c", companyId).query(Long.class).single();
   }
 
+  /** For environments without e-mail delivery: an admin confirms by hand that the owner's address is real. Audited. */
+  @Transactional
+  public CompanyView verifyOwnerEmail(UUID companyId) {
+    Company c = load(companyId);
+    if (c.getCreatedBy() == null) throw ApiException.conflict("NO_OWNER", "Şirkətin sahibi tapılmadı");
+    jdbc.sql("UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), status = CASE WHEN status = 'PENDING_VERIFICATION' THEN 'ACTIVE' ELSE status END, updated_at = now() WHERE id = :u")
+        .param("u", c.getCreatedBy()).update();
+    audit.log("company.email_verified_manually", "COMPANY", companyId, companyId, null);
+    return toView(c);
+  }
+
   /** Admin decisions. Negative decisions need a reason that the company can read. */
   @Transactional
   public CompanyView review(UUID companyId, String action, String reason) {
