@@ -48,6 +48,27 @@ public class CompanyService {
   // ---------- registration ----------
   @Transactional
   public AuthResponse register(PartnerRegistrationRequest r, ClientInfo client) {
+    Created created = create(r);
+    return auth.startSession(created.userId(), created.company().getId(), created.memberId(), client);
+  }
+
+  /**
+   * The short way in: the company only asks to join. The application goes straight to the admins; documents, bank account and
+   * profile can be filled in after approval. Nobody is signed in, and the development auto-approve switch does not apply.
+   */
+  @Transactional
+  public void apply(PartnerRegistrationRequest r) {
+    if (blank(r.voen())) throw ApiException.invalid("voen", "VOEN_REQUIRED", "VÖEN tələb olunur");
+    Created created = create(r);
+    Company c = created.company();
+    c.setSubmittedAt(java.time.Instant.now());
+    transition(c, "PENDING_REVIEW", null, created.userId());
+    notifications.toAdmins("platform.companies.review", "company.submitted", "Yeni şirkət yoxlama gözləyir", c.getBrandName(), "/companies/" + c.getId());
+  }
+
+  private record Created(UUID userId, Company company, UUID memberId) {}
+
+  private Created create(PartnerRegistrationRequest r) {
     UUID userId = auth.createUser(r.email(), r.fullName(), r.phone(), r.password(), UserType.BUSINESS, "ACTIVE");
     Company c = new Company();
     c.setLegalName(r.legalName().trim());
@@ -76,7 +97,7 @@ public class CompanyService {
         .param("id", Ids.next()).param("c", c.getId()).param("u", userId).update();
     auth.sendVerification(userId, UserType.BUSINESS, Text.email(r.email()));
     audit.log("company.registered", "COMPANY", c.getId(), c.getId(), c.getBrandName());
-    return auth.startSession(userId, c.getId(), memberId, client);
+    return new Created(userId, c, memberId);
   }
 
   private int defaultHoldHours() {

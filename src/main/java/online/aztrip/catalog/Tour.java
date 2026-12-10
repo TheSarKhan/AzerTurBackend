@@ -31,8 +31,11 @@ public class Tour extends BaseEntity {
   private String currency;
   @Column(name = "price_mode") private String priceMode;
   @Column(name = "discount_percent") private BigDecimal discountPercent;
+  @Column(name = "child_percent") private Integer childPercent;
+  @Column(name = "infant_percent") private Integer infantPercent;
   @Column(name = "hotel_name") private String hotelName;
   @Column(name = "hotel_stars") private Integer hotelStars;
+  @Column(name = "hotel_id") private UUID hotelId;
   @Column(name = "meal_plan") private String mealPlan;
   @Column(name = "flight_info") private String flightInfo;
   @Column(name = "baggage_info") private String baggageInfo;

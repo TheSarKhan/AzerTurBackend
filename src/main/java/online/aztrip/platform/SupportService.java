@@ -62,7 +62,7 @@ public class SupportService {
   @Transactional
   public TicketDetail createForCustomer(TicketRequest r) {
     var p = CurrentUser.get();
-    var u = jdbc.sql("SELECT full_name, email, phone FROM users WHERE id = :u").param("u", p.userId()).query((rs, n) -> new String[] {rs.getString(1), rs.getString(2), rs.getString(3)}).single();
+    var u = jdbc.sql("SELECT COALESCE(NULLIF(full_name, ''), email), email, phone FROM users WHERE id = :u").param("u", p.userId()).query((rs, n) -> new String[] {rs.getString(1), rs.getString(2), rs.getString(3)}).single();
     if (r.bookingId() != null && jdbc.sql("SELECT 1 FROM bookings WHERE id = :b AND account_user_id = :u").param("b", r.bookingId()).param("u", p.userId()).query(Integer.class).optional().isEmpty())
       throw ApiException.invalid("bookingId", "BOOKING_NOT_FOUND", "Rezervasiya tapılmadı");
     UUID id = open("CUSTOMER", p.userId(), null, r.bookingId(), u[0], u[1], u[2], r.subject(), r.message(), r.category());

@@ -191,7 +191,7 @@ public class PlatformServices {
 
   @Transactional(readOnly = true)
   public PageResponse<AdminCustomerRow> customers(String q, String status, Paging paging) {
-    SqlQuery query = new SqlQuery("u.id, u.full_name, u.email, u.phone, u.status, u.email_verified_at, (SELECT count(*) FROM bookings b WHERE b.account_user_id = u.id) AS bookings, u.created_at, u.last_login_at", "users u")
+    SqlQuery query = new SqlQuery("u.id, COALESCE(NULLIF(u.full_name, ''), u.email) AS full_name, u.email, u.phone, u.status, u.email_verified_at, (SELECT count(*) FROM bookings b WHERE b.account_user_id = u.id) AS bookings, u.created_at, u.last_login_at", "users u")
         .where("u.user_type = 'CUSTOMER'");
     query.whereIf(status, "u.status = :s", "s");
     if (q != null && !q.isBlank()) query.where("(lower(u.full_name) LIKE :q OR lower(u.email) LIKE :q OR u.phone LIKE :q)", "q", "%" + q.trim().toLowerCase() + "%");

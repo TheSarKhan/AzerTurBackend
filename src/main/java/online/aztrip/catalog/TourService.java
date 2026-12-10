@@ -22,6 +22,7 @@ public class TourService {
   private final AuditService audit;
   private final NotificationService notifications;
   private final TourProjection projection;
+  private final online.aztrip.hotel.HotelService hotels;
   private final AppProperties props;
 
   private static final Set<String> MEALS = Set.of("NONE", "RO", "BB", "HB", "FB", "AI", "UAI");
@@ -62,6 +63,7 @@ public class TourService {
   }
 
   private void validate(TourRequest r) {
+    hotels.requireExists(r.hotelId());
     String mode = jdbc.sql("SELECT mode FROM service_categories WHERE id = :c AND active").param("c", r.categoryId()).query(String.class).optional()
         .orElseThrow(() -> ApiException.invalid("categoryId", "INVALID_CATEGORY", "Kateqoriya tapılmadı"));
     if (!"CATALOG".equals(mode)) throw ApiException.invalid("categoryId", "CATEGORY_NOT_CATALOG", "Bu kateqoriya üçün kataloq elanı yaradıla bilməz, sorğu/təklif əsaslıdır");
@@ -93,6 +95,9 @@ public class TourService {
     t.setDiscountPercent(r.discountPercent() == null ? java.math.BigDecimal.ZERO : r.discountPercent());
     t.setHotelName(Text.blankToNull(r.hotelName()));
     t.setHotelStars(r.hotelStars());
+    t.setHotelId(r.hotelId());
+    t.setChildPercent(r.childPercent());
+    t.setInfantPercent(r.infantPercent());
     t.setMealPlan(Text.blankToNull(r.mealPlan()));
     t.setFlightInfo(Text.blankToNull(r.flightInfo()));
     t.setBaggageInfo(Text.blankToNull(r.baggageInfo()));
@@ -104,7 +109,7 @@ public class TourService {
 
   private String materialSignature(Tour t) {
     return String.join("|", Objects.toString(t.getTitle()), Objects.toString(t.getSummary()), Objects.toString(t.getDescription()), Objects.toString(t.getCategoryId()),
-        Objects.toString(t.getCountryId()), Objects.toString(t.getCityId()), Objects.toString(t.getHotelName()), Objects.toString(t.getHotelStars()), Objects.toString(t.getMealPlan()),
+        Objects.toString(t.getCountryId()), Objects.toString(t.getCityId()), Objects.toString(t.getHotelName()), Objects.toString(t.getHotelStars()), Objects.toString(t.getHotelId()), Objects.toString(t.getMealPlan()),
         Objects.toString(t.getCancellationTerms()), Objects.toString(t.getPaymentTerms()), Objects.toString(t.getFlightInfo()), Objects.toString(t.getDurationDays()), Objects.toString(t.getDurationNights()));
   }
 
@@ -161,14 +166,15 @@ public class TourService {
     Set<UUID> keep = new HashSet<>();
     int pos = 0;
     for (RoomRequest r : rooms) {
+      hotels.requireExists(r.hotelId());
       if (r.id() != null && jdbc.sql("SELECT 1 FROM room_options WHERE id = :i AND tour_id = :t").param("i", r.id()).param("t", id).query(Integer.class).optional().isPresent()) {
-        jdbc.sql("UPDATE room_options SET name = :n, capacity = :c, description = :d, position = :p WHERE id = :i").param("n", r.name().trim()).param("c", r.capacity())
-            .param("d", Text.blankToNull(r.description())).param("p", pos++).param("i", r.id()).update();
+        jdbc.sql("UPDATE room_options SET name = :n, capacity = :c, description = :d, stars = :s, hotel_id = :h, position = :p WHERE id = :i").param("n", r.name().trim()).param("c", r.capacity())
+            .param("d", Text.blankToNull(r.description())).param("s", r.stars()).param("h", r.hotelId()).param("p", pos++).param("i", r.id()).update();
         keep.add(r.id());
       } else {
         UUID rid = Ids.next();
-        jdbc.sql("INSERT INTO room_options (id, tour_id, name, capacity, description, position) VALUES (:i, :t, :n, :c, :d, :p)").param("i", rid).param("t", id).param("n", r.name().trim())
-            .param("c", r.capacity()).param("d", Text.blankToNull(r.description())).param("p", pos++).update();
+        jdbc.sql("INSERT INTO room_options (id, tour_id, name, capacity, description, stars, hotel_id, position) VALUES (:i, :t, :n, :c, :d, :s, :h, :p)").param("i", rid).param("t", id).param("n", r.name().trim())
+            .param("c", r.capacity()).param("d", Text.blankToNull(r.description())).param("s", r.stars()).param("h", r.hotelId()).param("p", pos++).update();
         keep.add(rid);
       }
     }
@@ -337,9 +343,9 @@ public class TourService {
     Tour t = load(companyId, id);
     TourRequest base = new TourRequest(t.getTitle(), t.getCategoryId(), t.getSummary(), t.getDescription(), t.getCountryId(), t.getCityId(), t.getOriginCityId(), t.getDeparturePoint(),
         t.getDurationDays(), t.getDurationNights(), t.getCurrency(), t.getPriceMode(), t.getDiscountPercent(), t.getHotelName(), t.getHotelStars(), t.getMealPlan(), t.getFlightInfo(),
-        t.getBaggageInfo(), t.isTransferIncluded(), t.getTransferInfo(), t.getPaymentTerms(), t.getCancellationTerms());
-    List<RoomView> rooms = jdbc.sql("SELECT id, name, capacity, description FROM room_options WHERE tour_id = :t ORDER BY position").param("t", id)
-        .query((rs, n) -> new RoomView(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4))).list();
+        t.getBaggageInfo(), t.isTransferIncluded(), t.getTransferInfo(), t.getPaymentTerms(), t.getCancellationTerms(), t.getHotelId(), t.getChildPercent(), t.getInfantPercent());
+    List<RoomView> rooms = jdbc.sql("SELECT id, name, capacity, description, stars, hotel_id FROM room_options WHERE tour_id = :t ORDER BY position").param("t", id)
+        .query((rs, n) -> new RoomView(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getObject(5, Integer.class), rs.getObject(6, UUID.class))).list();
     List<ItineraryView> itinerary = jdbc.sql("SELECT day_number, title, description, meals FROM itinerary_days WHERE tour_id = :t ORDER BY day_number").param("t", id)
         .query((rs, n) -> new ItineraryView(rs.getInt(1), rs.getString(2), rs.getString(3), rs.getString(4))).list();
     List<String> included = jdbc.sql("SELECT text FROM tour_inclusions WHERE tour_id = :t AND kind = 'INCLUDED' ORDER BY position").param("t", id).query(String.class).list();
@@ -431,8 +437,7 @@ public class TourService {
     long deps = jdbc.sql("SELECT count(*) FROM tour_departures d WHERE d.tour_id = :t AND d.status = 'OPEN' AND d.departure_date >= current_date AND d.capacity > 0 AND EXISTS (SELECT 1 FROM departure_prices p WHERE p.departure_id = d.id)")
         .param("t", t.getId()).query(Long.class).single();
     if (deps == 0) m.put("departures", "Qiymətli və boş yerli ən azı bir gələcək tarix əlavə edin");
-    String code = jdbc.sql("SELECT code FROM service_categories WHERE id = :c").param("c", t.getCategoryId()).query(String.class).single();
-    if (!"EXCURSION".equals(code) && jdbc.sql("SELECT count(*) FROM itinerary_days WHERE tour_id = :t").param("t", t.getId()).query(Long.class).single() == 0)
+    if (jdbc.sql("SELECT count(*) FROM itinerary_days WHERE tour_id = :t").param("t", t.getId()).query(Long.class).single() == 0)
       m.put("itinerary", "Gün-gün proqram əlavə edin");
     return m;
   }
@@ -508,7 +513,8 @@ public class TourService {
     t.setTitle(src.getTitle() + " (kopya)");
     t.setCategoryId(src.getCategoryId()); t.setSummary(src.getSummary()); t.setDescription(src.getDescription()); t.setCountryId(src.getCountryId()); t.setCityId(src.getCityId());
     t.setOriginCityId(src.getOriginCityId()); t.setDeparturePoint(src.getDeparturePoint()); t.setDurationDays(src.getDurationDays()); t.setDurationNights(src.getDurationNights());
-    t.setCurrency(src.getCurrency()); t.setPriceMode(src.getPriceMode()); t.setDiscountPercent(src.getDiscountPercent()); t.setHotelName(src.getHotelName()); t.setHotelStars(src.getHotelStars());
+    t.setCurrency(src.getCurrency()); t.setPriceMode(src.getPriceMode()); t.setDiscountPercent(src.getDiscountPercent()); t.setHotelName(src.getHotelName()); t.setHotelStars(src.getHotelStars()); t.setHotelId(src.getHotelId());
+    t.setChildPercent(src.getChildPercent()); t.setInfantPercent(src.getInfantPercent());
     t.setMealPlan(src.getMealPlan()); t.setFlightInfo(src.getFlightInfo()); t.setBaggageInfo(src.getBaggageInfo()); t.setTransferIncluded(src.isTransferIncluded()); t.setTransferInfo(src.getTransferInfo());
     t.setPaymentTerms(src.getPaymentTerms()); t.setCancellationTerms(src.getCancellationTerms()); t.setCoverFileId(src.getCoverFileId());
     tours.saveAndFlush(t);
@@ -516,7 +522,7 @@ public class TourService {
     jdbc.sql("INSERT INTO itinerary_days (id, tour_id, day_number, title, description, meals) SELECT gen_random_uuid(), :n, day_number, title, description, meals FROM itinerary_days WHERE tour_id = :o").param("n", nid).param("o", id).update();
     jdbc.sql("INSERT INTO tour_inclusions (id, tour_id, kind, text, position) SELECT gen_random_uuid(), :n, kind, text, position FROM tour_inclusions WHERE tour_id = :o").param("n", nid).param("o", id).update();
     jdbc.sql("INSERT INTO tour_media (id, tour_id, file_id, alt, position) SELECT gen_random_uuid(), :n, file_id, alt, position FROM tour_media WHERE tour_id = :o").param("n", nid).param("o", id).update();
-    jdbc.sql("INSERT INTO room_options (id, tour_id, name, capacity, description, position) SELECT gen_random_uuid(), :n, name, capacity, description, position FROM room_options WHERE tour_id = :o").param("n", nid).param("o", id).update();
+    jdbc.sql("INSERT INTO room_options (id, tour_id, name, capacity, description, stars, hotel_id, position) SELECT gen_random_uuid(), :n, name, capacity, description, stars, hotel_id, position FROM room_options WHERE tour_id = :o").param("n", nid).param("o", id).update();
     projection.refresh(nid);
     projection.refreshSearchText(nid);
     audit.log("tour.duplicated", "TOUR", nid, companyId, id.toString());

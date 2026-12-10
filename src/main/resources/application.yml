@@ -121,3 +121,6 @@ app:
     from: ${SMTP_FROM:no-reply@aztrip.online}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
+  google:
+    # OAuth client id of the marketplace (not a secret). Empty hides "Sign in with Google".
+    client-id: ${GOOGLE_CLIENT_ID:}

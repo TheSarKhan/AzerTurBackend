@@ -21,7 +21,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
   private static final List<Rule> RULES =
       List.of(
           new Rule("POST", "/auth/login", "login", 20, Duration.ofMinutes(5)),
+          new Rule("POST", "/auth/login/any", "login", 20, Duration.ofMinutes(5)),
+          new Rule("POST", "/auth/handoff", "login", 20, Duration.ofMinutes(5)),
           new Rule("POST", "/auth/register", "register", 10, Duration.ofHours(1)),
+          new Rule("POST", "/auth/check-email", "check-email", 20, Duration.ofMinutes(5)),
+          new Rule("POST", "/auth/google", "google", 20, Duration.ofMinutes(5)),
+          new Rule("POST", "/auth/avatar", "avatar", 20, Duration.ofHours(1)),
           new Rule("POST", "/auth/forgot-password", "forgot", 5, Duration.ofHours(1)),
           new Rule("POST", "/auth/reset-password", "reset", 10, Duration.ofHours(1)),
           new Rule("POST", "/auth/refresh", "refresh", 60, Duration.ofMinutes(5)),
@@ -29,6 +34,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
           new Rule("POST", "/public/bookings/track", "track", 20, Duration.ofMinutes(10)),
           new Rule("POST", "/public/travel-requests", "request", 10, Duration.ofHours(1)),
           new Rule("POST", "/public/partners/register", "partner", 5, Duration.ofHours(1)),
+          new Rule("POST", "/public/partners/apply", "partner", 5, Duration.ofHours(1)),
           new Rule("POST", "/public/contact", "contact", 5, Duration.ofHours(1)),
           new Rule("POST", "/public/inquiries", "inquiry", 10, Duration.ofHours(1)));
 

@@ -56,7 +56,7 @@ public class SampleDataSeeder implements ApplicationRunner {
   private static final List<TourSpec> TOURS = List.of(
       new TourSpec(0, "Qəbələdə təbiət və dağ mənzərələri", "DOMESTIC_TOUR", "qebele", 2, 1, "AZN", 200, 120, "Qafqaz Riverside", 4, "BB", 10, 24, "Qəbələnin şəlalələri, teleferik və dağ yürüşü."),
       new TourSpec(0, "Quba, Qusar və Şahdağ turu", "DOMESTIC_TOUR", "quba", 3, 2, "AZN", 340, 200, "Şahdağ Hotel", 4, "HB", 0, 20, "Quba alma bağları, Qusar və Şahdağ kurortu."),
-      new TourSpec(0, "Xınalıq dağ kəndi ekskursiyası", "EXCURSION", "xinaliq", 1, 0, "AZN", 90, 60, null, null, null, 0, 16, "Bir günlük Xınalıq ekskursiyası, yerli mətbəx daxil."),
+      new TourSpec(0, "Xınalıq dağ kəndi ekskursiyası", "DOMESTIC_TOUR", "xinaliq", 1, 0, "AZN", 90, 60, null, null, null, 0, 16, "Bir günlük Xınalıq ekskursiyası, yerli mətbəx daxil."),
       new TourSpec(2, "Şəki xan sarayı və ipək yolu", "DOMESTIC_TOUR", "seki", 2, 1, "AZN", 230, 140, "Karvansaray Hotel", 3, "BB", 0, 18, "Xan sarayı, karvansaray və Şəki halvası."),
       new TourSpec(2, "Lənkəran çay plantasiyaları və hamam turu", "DOMESTIC_TOUR", "lenkeran", 2, 1, "AZN", 210, 130, "Lənkəran Resort", 3, "BB", 5, 20, "Çay plantasiyaları, Hirkan meşəsi və dəniz sahili."),
       new TourSpec(2, "Naxçıvan: Duzdağ və Əshabi-Kəhf", "DOMESTIC_TOUR", "naxcivan", 4, 3, "AZN", 560, 350, "Duzdağ Otel", 4, "HB", 0, 12, "Duzdağ terapiya mərkəzi, Əshabi-Kəhf və Alınca qalası."),

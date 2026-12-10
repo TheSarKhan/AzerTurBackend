@@ -49,4 +49,19 @@ class AuthIT extends BaseIT {
     var queued = jdbc.sql("SELECT count(*) FROM email_outbox WHERE to_email = 'reset@example.com' AND subject LIKE '%bərpası%'").query(Long.class).single();
     assertThat(queued).isEqualTo(1L);
   }
+
+  @Test
+  void signUpNeedsOnlyEmailAndPassword() {
+    var before = post("/api/v1/auth/check-email", null, m("email", "quick@example.com"));
+    assertThat(before.status()).isEqualTo(200);
+    assertThat((Boolean) before.get("$.exists")).isFalse();
+
+    var reg = post("/api/v1/auth/register", null, m("email", "quick@example.com", "password", "Secret123"));
+    assertThat(reg.status()).isEqualTo(201);
+    assertThat((String) reg.get("$.me.user.fullName")).isEmpty();
+
+    var after = post("/api/v1/auth/check-email", null, m("email", "QUICK@example.com"));
+    assertThat((Boolean) after.get("$.exists")).isTrue();
+    assertThat(post("/api/v1/auth/check-email", null, m("email", "not-an-email")).status()).isEqualTo(422);
+  }
 }

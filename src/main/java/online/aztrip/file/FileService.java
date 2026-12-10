@@ -41,10 +41,19 @@ public class FileService {
 
   @Transactional
   public FileView upload(MultipartFile file, String purpose, UUID companyId, UUID uploader) {
-    if (!PURPOSES.contains(purpose)) throw ApiException.invalid("purpose", "INVALID_PURPOSE", "Fayl təyinatı yanlışdır");
     if (file == null || file.isEmpty()) throw ApiException.invalid("file", "FILE_REQUIRED", "Fayl seçilməyib");
     try {
-      byte[] data = file.getBytes();
+      return save(file.getBytes(), file.getOriginalFilename(), purpose, companyId, uploader);
+    } catch (IOException e) {
+      throw new IllegalStateException("Upload failed", e);
+    }
+  }
+
+  /** The same checks as an upload, for content the server obtained itself. */
+  @Transactional
+  public FileView save(byte[] data, String originalName, String purpose, UUID companyId, UUID uploader) {
+    if (!PURPOSES.contains(purpose)) throw ApiException.invalid("purpose", "INVALID_PURPOSE", "Fayl təyinatı yanlışdır");
+    try {
       String type = sniff(data);
       boolean imageOnly = IMAGE_PURPOSES.contains(purpose);
       if (type == null || (imageOnly && type.equals("application/pdf")))
@@ -57,7 +66,7 @@ public class FileService {
       String key = (isPublic ? "public/" : "private/") + d.getYear() + "/" + String.format("%02d", d.getMonthValue()) + "/" + id + "." + ext;
       String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
       storage.put(key, new ByteArrayInputStream(data));
-      String name = file.getOriginalFilename() == null ? "file." + ext : file.getOriginalFilename().replaceAll("[\\\\/]", "_");
+      String name = originalName == null ? "file." + ext : originalName.replaceAll("[\\\\/]", "_");
       if (name.length() > 255) name = name.substring(name.length() - 255);
       jdbc.sql(
               """

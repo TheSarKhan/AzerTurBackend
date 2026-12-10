@@ -34,9 +34,12 @@ public final class CatalogDtos {
       boolean transferIncluded,
       @Size(max = 4000) String transferInfo,
       @Size(max = 4000) String paymentTerms,
-      @Size(max = 4000) String cancellationTerms) {}
+      @Size(max = 4000) String cancellationTerms,
+      UUID hotelId,
+      @Min(0) @Max(100) Integer childPercent,
+      @Min(0) @Max(100) Integer infantPercent) {}
 
-  public record RoomRequest(UUID id, @NotBlank @Size(max = 120) String name, @Min(1) @Max(20) int capacity, @Size(max = 300) String description) {}
+  public record RoomRequest(UUID id, @NotBlank @Size(max = 120) String name, @Min(1) @Max(20) int capacity, @Size(max = 300) String description, @Min(1) @Max(5) Integer stars, UUID hotelId) {}
 
   public record ItineraryRequest(@Min(1) @Max(90) int dayNumber, @NotBlank @Size(max = 200) String title, @Size(max = 5000) String description, @Size(max = 60) String meals) {}
 
@@ -57,7 +60,7 @@ public final class CatalogDtos {
 
   public record DepartureView(UUID id, LocalDate departureDate, LocalDate returnDate, int capacity, int held, int confirmed, int available, String status, String note, List<PriceRow> prices) {}
 
-  public record RoomView(UUID id, String name, int capacity, String description) {}
+  public record RoomView(UUID id, String name, int capacity, String description, Integer stars, UUID hotelId) {}
 
   public record ItineraryView(int dayNumber, String title, String description, String meals) {}
 
@@ -93,7 +96,8 @@ public final class CatalogDtos {
       String departurePoint, Integer durationDays, Integer durationNights, String currency, String priceMode, int discountPercent, String hotelName, Integer hotelStars, String mealPlan,
       String flightInfo, String baggageInfo, boolean transferIncluded, String transferInfo, String paymentTerms, String cancellationTerms, String status, BigDecimal price, BigDecimal oldPrice,
       int seatsAvailable, UUID coverFileId, List<MediaView> media, List<RoomView> rooms, List<ItineraryView> itinerary, List<String> included, List<String> excluded,
-      List<PublicDeparture> departures, CompanyMini company, boolean sponsored, BigDecimal latitude, BigDecimal longitude) {}
+      List<PublicDeparture> departures, CompanyMini company, boolean sponsored, BigDecimal latitude, BigDecimal longitude,
+      List<online.aztrip.hotel.HotelService.HotelView> hotels) {}
 
   public record QuoteRequest(@NotNull UUID departureId, UUID roomOptionId, @Min(0) @Max(50) int adults, @Min(0) @Max(50) int children, @Min(0) @Max(50) int infants, @Min(1) @Max(50) Integer packages) {}
 

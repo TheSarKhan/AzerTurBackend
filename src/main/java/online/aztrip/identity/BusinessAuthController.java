@@ -20,6 +20,11 @@ public class BusinessAuthController extends BaseAuthController {
     return UserType.BUSINESS;
   }
 
+  @PostMapping("/handoff")
+  public AuthResponse handoff(@Valid @RequestBody TokenRequest r, HttpServletRequest req) {
+    return auth.acceptHandoff(r.token(), ClientInfo.from(req));
+  }
+
   @PostMapping("/accept-invite")
   public AuthResponse acceptInvite(@Valid @RequestBody AcceptInviteRequest r, HttpServletRequest req) {
     return auth.acceptInvite(UserType.BUSINESS, r, ClientInfo.from(req));

@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class TourQueryService {
   private final JdbcClient jdbc;
+  private final online.aztrip.hotel.HotelService hotels;
 
   private static final String CARD_SELECT =
       """
@@ -137,8 +138,8 @@ public class TourQueryService {
         .optional().orElseThrow(() -> ApiException.notFound("TOUR_NOT_FOUND", "Tur tapılmadı"));
     List<MediaView> media = jdbc.sql("SELECT id, file_id, alt, position FROM tour_media WHERE tour_id = :t ORDER BY position").param("t", id)
         .query((rs, n) -> new MediaView(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getInt(4))).list();
-    List<RoomView> rooms = jdbc.sql("SELECT id, name, capacity, description FROM room_options WHERE tour_id = :t ORDER BY position").param("t", id)
-        .query((rs, n) -> new RoomView(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4))).list();
+    List<RoomView> rooms = jdbc.sql("SELECT id, name, capacity, description, stars, hotel_id FROM room_options WHERE tour_id = :t ORDER BY position").param("t", id)
+        .query((rs, n) -> new RoomView(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getObject(5, Integer.class), rs.getObject(6, UUID.class))).list();
     List<ItineraryView> itinerary = jdbc.sql("SELECT day_number, title, description, meals FROM itinerary_days WHERE tour_id = :t ORDER BY day_number").param("t", id)
         .query((rs, n) -> new ItineraryView(rs.getInt(1), rs.getString(2), rs.getString(3), rs.getString(4))).list();
     List<String> included = jdbc.sql("SELECT text FROM tour_inclusions WHERE tour_id = :t AND kind = 'INCLUDED' ORDER BY position").param("t", id).query(String.class).list();
@@ -151,7 +152,7 @@ public class TourQueryService {
         .param("t", id).query((rs, n) -> new PublicDeparture(rs.getObject(1, UUID.class), rs.getObject(2, LocalDate.class), rs.getObject(3, LocalDate.class), rs.getInt(4), prices.getOrDefault(rs.getObject(1, UUID.class), List.of()))).list();
     return new TourDetail(h.id(), h.slug(), h.title(), h.summary(), h.description(), h.category(), h.categoryCode(), h.countryId(), h.country(), h.cityId(), h.city(), h.origin(), h.departurePoint(), h.days(), h.nights(),
         h.currency(), h.priceMode(), h.discount(), h.hotel(), h.stars(), h.meal(), h.flight(), h.baggage(), h.transferIncl(), h.transferInfo(), h.payTerms(), h.cancelTerms(), h.status(), h.price(), h.oldPrice(),
-        h.seats(), h.cover(), media, rooms, itinerary, included, excluded, departures, new CompanyMini(h.companyId(), h.companyName(), h.companySlug(), h.companyLogo(), true), h.sponsored(), h.lat(), h.lng());
+        h.seats(), h.cover(), media, rooms, itinerary, included, excluded, departures, new CompanyMini(h.companyId(), h.companyName(), h.companySlug(), h.companyLogo(), true), h.sponsored(), h.lat(), h.lng(), hotels.forTour(id));
   }
 
   public List<TourDetail> compare(List<String> slugs) {

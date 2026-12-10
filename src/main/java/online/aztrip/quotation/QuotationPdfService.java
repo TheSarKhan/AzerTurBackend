@@ -259,7 +259,7 @@ public class QuotationPdfService {
     if (!dates.isEmpty()) meta.add(dates);
     if (o.travelers() != null) meta.add(o.travelers() + " nəfər");
     if (!meta.isEmpty()) {
-      Paragraph m = new Paragraph(String.join("  ·  ", meta), f.r(9, FG2));
+      Paragraph m = new Paragraph(String.join(",  ", meta), f.r(9, FG2));
       m.setSpacingBefore(3);
       head.addElement(m);
     }
@@ -268,7 +268,7 @@ public class QuotationPdfService {
       inc.setLeading(13);
       inc.setSpacingBefore(6);
       inc.add(new Chunk("Daxildir:  ", f.b(9, PRIMARY)));
-      inc.add(new Chunk(String.join("   •   ", o.inclusions()), f.r(9.5f, FG)));
+      inc.add(new Chunk(String.join(",  ", o.inclusions()), f.r(9.5f, FG)));
       head.addElement(inc);
     }
     if (notBlank(o.description())) {
@@ -419,7 +419,7 @@ public class QuotationPdfService {
       cb.setFontAndSize(f.reg(), 8);
       cb.setColorFill(MUTED);
       cb.setTextMatrix(document.left(), y);
-      cb.showText("AzTrip vasitəsilə hazırlanıb · aztrip.online");
+      cb.showText("AzTrip vasitəsilə hazırlanıb, aztrip.online");
       cb.endText();
       String label = "Səhifə " + writer.getPageNumber() + " / ";
       float w = f.reg().getWidthPoint(label, 8);

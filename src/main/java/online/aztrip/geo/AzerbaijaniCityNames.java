@@ -1,0 +1,81 @@
+package online.aztrip.geo;
+
+import java.util.Map;
+
+/** GeoNames spells many Azerbaijani cities the English way; people here should see their own spelling. */
+final class AzerbaijaniCityNames {
+  private static final Map<String, String> NAMES = Map.ofEntries(
+      Map.entry("Baku", "Bakı"),
+      Map.entry("Sumgayit", "Sumqayıt"),
+      Map.entry("Ganja", "Gəncə"),
+      Map.entry("Khirdalan", "Xırdalan"),
+      Map.entry("Yevlakh", "Yevlax"),
+      Map.entry("Mingachevir", "Mingəçevir"),
+      Map.entry("Lankaran", "Lənkəran"),
+      Map.entry("Sheki", "Şəki"),
+      Map.entry("Bilajari", "Biləcəri"),
+      Map.entry("Bilajer", "Biləcəri"),
+      Map.entry("Barda", "Bərdə"),
+      Map.entry("Shamkhir", "Şəmkir"),
+      Map.entry("Aghjabadi", "Ağcabədi"),
+      Map.entry("Shamakhi", "Şamaxı"),
+      Map.entry("Aghdam", "Ağdam"),
+      Map.entry("Jalilabad", "Cəlilabad"),
+      Map.entry("Imishli", "İmişli"),
+      Map.entry("Haji Zeynalabdin", "Hacı Zeynalabdin"),
+      Map.entry("Amirdzhan", "Əmircan"),
+      Map.entry("Ismayilli", "İsmayıllı"),
+      Map.entry("Siyazan", "Siyəzən"),
+      Map.entry("Fuzuli", "Füzuli"),
+      Map.entry("Biny Selo", "Binə"),
+      Map.entry("Divichibazar", "Şabran"),
+      Map.entry("Aghsu", "Ağsu"),
+      Map.entry("Gazakh", "Qazax"),
+      Map.entry("Tartar", "Tərtər"),
+      Map.entry("Goygol", "Göygöl"),
+      Map.entry("Shusha", "Şuşa"),
+      Map.entry("Kyurdarmir", "Kürdəmir"),
+      Map.entry("Jorat", "Corat"),
+      Map.entry("Gobu", "Qobu"),
+      Map.entry("Hokmali", "Hökməli"),
+      Map.entry("Ujar", "Ucar"),
+      Map.entry("Govlar", "Qovlar"),
+      Map.entry("Beylagan", "Beyləqan"),
+      Map.entry("Mardakan", "Mərdəkan"),
+      Map.entry("Belokany", "Balakən"),
+      Map.entry("Gadabay", "Gədəbəy"),
+      Map.entry("Binagadi", "Binəqədi"),
+      Map.entry("Julfa", "Culfa"),
+      Map.entry("Geytepe", "Göytəpə"),
+      Map.entry("Aghstafa", "Ağstafa"),
+      Map.entry("Qabala", "Qəbələ"),
+      Map.entry("Samukh", "Samux"),
+      Map.entry("Balakhani", "Balaxanı"),
+      Map.entry("Jahri", "Cəhri"),
+      Map.entry("Zardob", "Zərdab"),
+      Map.entry("Dashkasan", "Daşkəsən"),
+      Map.entry("Gobustan", "Qobustan"),
+      Map.entry("Zyrya", "Zirə"),
+      Map.entry("Masally", "Masallı"),
+      Map.entry("Jeyranbatan", "Ceyranbatan"),
+      Map.entry("Jabrayil", "Cəbrayıl"),
+      Map.entry("Aliabad", "Əliabad"),
+      Map.entry("Kalbajar", "Kəlbəcər"),
+      Map.entry("Zangilan", "Zəngilan"),
+      Map.entry("Sharur City", "Şərur"),
+      Map.entry("Shahbuz", "Şahbuz"),
+      Map.entry("Babak", "Babək"),
+      Map.entry("Khojaly", "Xocalı"),
+      Map.entry("Khojasan", "Xocəsən"),
+      Map.entry("Khojavend", "Xocavənd"),
+      Map.entry("Khankendi", "Xankəndi"),
+      Map.entry("Khizi", "Xızı"),
+      Map.entry("Sedarak", "Sədərək"),
+      Map.entry("Gilazi", "Giləzi"));
+
+  static String of(String name) {
+    return NAMES.getOrDefault(name, name);
+  }
+
+  private AzerbaijaniCityNames() {}
+}

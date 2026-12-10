@@ -18,6 +18,7 @@ public class AppProperties {
   private Storage storage = new Storage();
   private Mail mail = new Mail();
   private RateLimit rateLimit = new RateLimit();
+  private Google google = new Google();
 
   @Getter @Setter
   public static class Urls {
@@ -62,6 +63,11 @@ public class AppProperties {
   public static class Mail {
     private boolean enabled = false;
     private String from = "no-reply@aztrip.online";
+  }
+
+  @Getter @Setter
+  public static class Google {
+    private String clientId = "";
   }
 
   @Getter @Setter

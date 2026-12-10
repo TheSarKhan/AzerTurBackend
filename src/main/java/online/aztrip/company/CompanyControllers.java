@@ -3,6 +3,7 @@ package online.aztrip.company;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import online.aztrip.common.ClientInfo;
@@ -32,6 +33,13 @@ public class CompanyControllers {
     @ResponseStatus(HttpStatus.CREATED)
     public AuthResponse register(@Valid @RequestBody PartnerRegistrationRequest r, HttpServletRequest req) {
       return service.register(r, ClientInfo.from(req));
+    }
+
+    @PostMapping("/partners/apply")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, String> apply(@Valid @RequestBody PartnerRegistrationRequest r) {
+      service.apply(r);
+      return Map.of("status", "PENDING_REVIEW");
     }
 
     @GetMapping("/companies")

@@ -1,5 +1,8 @@
 package online.aztrip.identity;
 
+import java.util.Objects;
+import java.time.LocalDate;
+import java.sql.Types;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -7,6 +10,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -72,6 +76,103 @@ public class AuthService {
         .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "İstifadəçi tapılmadı"));
   }
 
+  /** Lets the sign-in window ask for a password, offer to create one, or point to the Google button. */
+  public Map<String, Boolean> checkEmail(String email) {
+    Optional<UserRow> customer = findByEmail(email, UserType.CUSTOMER);
+    // an invited company user has no password yet and finishes through the invitation link instead
+    boolean company = findByEmail(email, UserType.BUSINESS).map(u -> u.passwordHash() != null).orElse(false);
+    return Map.of("exists", customer.isPresent() || company, "hasPassword", company || customer.map(u -> u.passwordHash() != null).orElse(false));
+  }
+
+  /** The marketplace has one sign-in window: a company account is recognised by its password and handed over to the company panel. */
+  @Transactional(noRollbackFor = ApiException.class)
+  public SignInResponse signInAny(LoginRequest r, ClientInfo client) {
+    Optional<UserRow> customer = findByEmail(r.email(), UserType.CUSTOMER);
+    Optional<UserRow> business = findByEmail(r.email(), UserType.BUSINESS).filter(u -> u.passwordHash() != null);
+    if (business.isEmpty()) return new SignInResponse(login(UserType.CUSTOMER, r, client), null);
+    if (customer.isPresent()) {
+      // with both accounts the company one wins when its password fits: a customer account is easily made by accident in the same window
+      boolean fits = passwordMatches(business.get(), r.password());
+      if (!fits || companiesOf(business.get().id()).isEmpty()) {
+        // a wrong password counts against both accounts, otherwise the company one could be guessed without ever locking
+        if (!fits && !passwordMatches(customer.get(), r.password()) && !isLocked(business.get())) registerFailure(business.get());
+        return new SignInResponse(login(UserType.CUSTOMER, r, client), null);
+      }
+    }
+    AuthResponse company = login(UserType.BUSINESS, r, client);
+    logout(company.refreshToken()); // the session starts in the company panel, not here
+    return new SignInResponse(null, createHandoff(company.me().user().id(), company.me().company().id()));
+  }
+
+  private boolean passwordMatches(UserRow u, String password) {
+    return u.passwordHash() != null && encoder.matches(password, u.passwordHash());
+  }
+
+  private static boolean isLocked(UserRow u) {
+    return u.lockedUntil() != null && u.lockedUntil().isAfter(Instant.now());
+  }
+
+  private String createHandoff(UUID userId, UUID companyId) {
+    String token = Crypto.randomToken(32);
+    jdbc.sql("INSERT INTO user_tokens (id, user_id, kind, token_hash, payload, expires_at) VALUES (:id, :u, 'HANDOFF', :h, :p, :exp)")
+        .param("id", Ids.next()).param("u", userId).param("h", Crypto.sha256(token)).param("p", companyId.toString())
+        .param("exp", java.sql.Timestamp.from(Instant.now().plus(Duration.ofSeconds(60)))).update();
+    return token;
+  }
+
+  /** Turns a handoff code into a company session. It works once. */
+  @Transactional
+  public AuthResponse acceptHandoff(String token, ClientInfo client) {
+    record Row(UUID id, UUID userId, UUID companyId) {}
+    Row row = jdbc.sql("SELECT id, user_id, payload FROM user_tokens WHERE token_hash = :h AND kind = 'HANDOFF' AND used_at IS NULL AND expires_at > now() FOR UPDATE")
+        .param("h", Crypto.sha256(token)).query((rs, n) -> new Row(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class), UUID.fromString(rs.getString("payload"))))
+        .optional().orElseThrow(() -> ApiException.badRequest("INVALID_TOKEN", "Keçid etibarsızdır və ya müddəti bitib"));
+    jdbc.sql("UPDATE user_tokens SET used_at = now() WHERE id = :id").param("id", row.id()).update();
+    UserRow u = requireUser(row.userId());
+    if ("DISABLED".equals(u.status())) throw ApiException.unauthorized("ACCOUNT_DISABLED", "Hesab deaktiv edilib");
+    CompanyInfo company = companiesOf(u.id()).stream().filter(c -> c.id().equals(row.companyId())).findFirst()
+        .orElseThrow(() -> ApiException.forbidden("COMPANY_NOT_ALLOWED", "Bu şirkətə giriş icazəsi yoxdur"));
+    return issue(u, company.id(), company.memberId(), Ids.next(), client);
+  }
+
+  /** Signs a customer in with an already verified Google identity, creating the account on the first visit. */
+  @Transactional
+  public AuthResponse signInWithGoogle(GoogleTokenVerifier.GoogleIdentity g, ClientInfo client) {
+    Optional<UserRow> found = jdbc.sql("SELECT * FROM users WHERE google_sub = :s AND user_type = 'CUSTOMER'")
+        .param("s", g.subject()).query(AuthService::mapUser).optional();
+    if (found.isEmpty()) {
+      found = findByEmail(g.email(), UserType.CUSTOMER);
+      if (found.isPresent()) {
+        if (!g.authoritative())
+          throw ApiException.conflict("PASSWORD_REQUIRED", "Bu e-poçtla hesab var, parolla daxil olun");
+        // Nobody ever proved they own this address, so a password set earlier may be a stranger's: drop it and its sessions.
+        if (found.get().emailVerifiedAt() == null) {
+          jdbc.sql("UPDATE users SET password_hash = NULL WHERE id = :id").param("id", found.get().id()).update();
+          logoutAll(found.get().id());
+        }
+        linkGoogle(found.get().id(), g.subject());
+      }
+    }
+    UUID id;
+    if (found.isPresent()) {
+      if ("DISABLED".equals(found.get().status())) throw ApiException.unauthorized("ACCOUNT_DISABLED", "Hesab deaktiv edilib");
+      id = found.get().id();
+    } else {
+      String name = g.name() == null ? "" : g.name().trim();
+      id = createUser(g.email(), name.length() > 160 ? name.substring(0, 160) : name, null, null, UserType.CUSTOMER, "ACTIVE");
+      linkGoogle(id, g.subject());
+      audit.log("auth.register", "USER", id, null, "CUSTOMER");
+    }
+    jdbc.sql("UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = now() WHERE id = :id").param("id", id).update();
+    audit.log("auth.login", "USER", id, null, "GOOGLE");
+    return issue(requireUser(id), null, null, Ids.next(), client);
+  }
+
+  private void linkGoogle(UUID userId, String subject) {
+    jdbc.sql("UPDATE users SET google_sub = :s, email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = :id")
+        .param("s", subject).param("id", userId).update();
+  }
+
   static void validatePassword(String password) {
     boolean letter = password.chars().anyMatch(Character::isLetter);
     boolean digit = password.chars().anyMatch(Character::isDigit);
@@ -103,7 +204,9 @@ public class AuthService {
 
   @Transactional
   public AuthResponse registerCustomer(RegisterRequest r, ClientInfo client) {
-    UUID id = createUser(r.email(), r.fullName(), r.phone(), r.password(), UserType.CUSTOMER, "ACTIVE");
+    // sign-up asks only for e-mail and password; the name is filled in later on the profile
+    String name = r.fullName() == null ? "" : r.fullName();
+    UUID id = createUser(r.email(), name, r.phone(), r.password(), UserType.CUSTOMER, "ACTIVE");
     sendVerification(id, UserType.CUSTOMER, Text.email(r.email()));
     audit.log("auth.register", "USER", id, null, "CUSTOMER");
     return issue(requireUser(id), null, null, Ids.next(), client);
@@ -242,8 +345,53 @@ public class AuthService {
     }
     permissions.sort(Comparator.naturalOrder());
     boolean enrollment = u.type() == UserType.ADMIN && props.getSecurity().isAdminMfaRequired() && !u.mfaEnabled();
-    return new MeResponse(new UserInfo(u.id(), u.email(), u.fullName(), u.phone(), u.type().name(), u.locale(), u.emailVerifiedAt() != null, u.mfaEnabled()),
-        current, companies, permissions, enrollment);
+    return new MeResponse(userInfo(u), current, companies, permissions, enrollment);
+  }
+
+  private UserInfo userInfo(UserRow u) {
+    UUID avatar = avatarOf(u.id());
+    return jdbc.sql("SELECT birth_date, gender, country, city, google_sub FROM users WHERE id = :u").param("u", u.id())
+        .query((rs, n) -> new UserInfo(u.id(), u.email(), u.fullName(), u.phone(), u.type().name(), u.locale(), u.emailVerifiedAt() != null, u.mfaEnabled(), avatar,
+            rs.getObject("birth_date", LocalDate.class), rs.getString("gender"), rs.getString("country"), rs.getString("city"),
+            u.passwordHash() != null, rs.getString("google_sub") != null))
+        .single();
+  }
+
+  @Transactional
+  public MeResponse updateDetails(UUID userId, CustomerDetailsRequest r) {
+    if (r.birthDate() != null && r.birthDate().getYear() < 1900)
+      throw ApiException.invalid("birthDate", "INVALID_DATE", "Doğum tarixi düzgün deyil");
+    jdbc.sql("UPDATE users SET full_name = :n, phone = :p, birth_date = :b, gender = :g, country = :co, city = :ci, updated_at = now() WHERE id = :id")
+        .param("n", Objects.requireNonNullElse(r.fullName(), "").trim()).param("p", Text.phone(r.phone()))
+        .param("b", r.birthDate(), Types.DATE).param("g", r.gender(), Types.VARCHAR)
+        .param("co", blankToNull(r.country()), Types.VARCHAR).param("ci", blankToNull(r.city()), Types.VARCHAR)
+        .param("id", userId).update();
+    return me(userId, null);
+  }
+
+  private static String blankToNull(String value) {
+    return value == null || value.isBlank() ? null : value.trim();
+  }
+
+  private UUID avatarOf(UUID userId) {
+    return jdbc.sql("SELECT avatar_file_id FROM users WHERE id = :u AND avatar_file_id IS NOT NULL")
+        .param("u", userId).query(UUID.class).optional().orElse(null);
+  }
+
+  public boolean hasEverHadAvatar(UUID userId) {
+    return jdbc.sql("SELECT EXISTS (SELECT 1 FROM file_assets WHERE uploader_user_id = :u AND purpose = 'AVATAR')")
+        .param("u", userId).query(Boolean.class).single();
+  }
+
+  /** Sets or, with {@code null}, removes the profile photo; the previous picture stops being served. */
+  @Transactional
+  public MeResponse setAvatar(UUID userId, UUID fileId) {
+    UUID old = avatarOf(userId);
+    jdbc.sql("UPDATE users SET avatar_file_id = CAST(:f AS uuid), updated_at = now() WHERE id = :u")
+        .param("f", fileId == null ? null : fileId.toString()).param("u", userId).update();
+    if (old != null)
+      jdbc.sql("UPDATE file_assets SET deleted_at = now() WHERE id = :id AND uploader_user_id = :u").param("id", old).param("u", userId).update();
+    return me(userId, null);
   }
 
   @Transactional(readOnly = true)
@@ -307,13 +455,15 @@ public class AuthService {
 
   @Transactional
   public void forgotPassword(UserType type, String emailValue) {
-    findByEmail(emailValue, type).filter(u -> !"DISABLED".equals(u.status())).ifPresent(u -> {
+    // the marketplace window serves company accounts too, so its "forgot password" has to find them
+    UserType account = type == UserType.CUSTOMER && findByEmail(emailValue, type).isEmpty() ? UserType.BUSINESS : type;
+    findByEmail(emailValue, account).filter(u -> !"DISABLED".equals(u.status())).ifPresent(u -> {
       String token = Crypto.randomToken(32);
       jdbc.sql("INSERT INTO user_tokens (id, user_id, kind, token_hash, expires_at) VALUES (:id, :u, 'PASSWORD_RESET', :h, :exp)")
           .param("id", Ids.next()).param("u", u.id()).param("h", Crypto.sha256(token))
           .param("exp", java.sql.Timestamp.from(Instant.now().plus(RESET_LINK_LIFETIME))).update();
       email.queue(u.email(), "AzTrip: parolun bərpası",
-          "Salam,\n\nParolu yeniləmək üçün keçidə daxil olun:\n" + baseUrl(type) + "/auth/reset-password?token=" + token
+          "Salam,\n\nParolu yeniləmək üçün keçidə daxil olun:\n" + baseUrl(account) + "/auth/reset-password?token=" + token
               + "\n\nKeçid " + RESET_LINK_LIFETIME.toMinutes() + " dəqiqə etibarlıdır və yalnız bir dəfə istifadə oluna bilər. Bu sorğunu siz etməmisinizsə, məktuba məhəl qoymayın.");
       audit.log("auth.password_reset_requested", "USER", u.id(), null, null);
     });
