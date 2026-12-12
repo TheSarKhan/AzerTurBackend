@@ -32,7 +32,7 @@ public class ScheduledJobs {
     return Boolean.TRUE.equals(jdbc.sql("SELECT pg_try_advisory_xact_lock(:k)").param("k", key).query(Boolean.class).single());
   }
 
-  /** Releases seats of requests the company never confirmed. */
+  /** Closes requests the company never answered. */
   @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
   public void expireBookingHolds() {
     run("expire-holds", 9001, () -> {
@@ -42,11 +42,11 @@ public class ScheduledJobs {
     });
   }
 
-  /** Warns the company a few hours before a request lapses. */
+  /** Warns the company an hour before a request lapses. */
   @Scheduled(fixedDelay = 300_000, initialDelay = 60_000)
   public void remindExpiringHolds() {
     run("hold-reminders", 9002, () -> {
-      var rows = jdbc.sql("SELECT id, company_id, code, service_title FROM bookings WHERE status IN ('NEW','PENDING_CONFIRMATION') AND hold_expires_at > now() AND hold_expires_at < now() + interval '3 hours' AND expiry_reminded_at IS NULL LIMIT 200")
+      var rows = jdbc.sql("SELECT id, company_id, code, service_title FROM bookings WHERE status IN ('NEW','PENDING_CONFIRMATION') AND hold_expires_at > now() AND hold_expires_at < now() + interval '1 hour' AND expiry_reminded_at IS NULL LIMIT 200")
           .query((rs, n) -> new Object[] {rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4)}).list();
       for (Object[] r : rows) {
         notifications.toCompany((UUID) r[1], "bookings.confirm", "booking.expiring", "Rezervasiya sorğusunun müddəti bitmək üzrədir", r[2] + " — " + r[3], "/bookings/" + r[0]);

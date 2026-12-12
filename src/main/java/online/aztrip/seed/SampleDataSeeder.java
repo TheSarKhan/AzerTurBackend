@@ -80,6 +80,7 @@ public class SampleDataSeeder implements ApplicationRunner {
       UUID companyId = reg.me().company().id();
       jdbc.sql("UPDATE users SET email_verified_at = now() WHERE lower(email) = :e").param("e", email).update();
       jdbc.sql("UPDATE companies SET status = 'APPROVED', approved_at = now(), description = :d, address = 'Bakı şəhəri', phone = :p, email = :e WHERE id = :c").param("d", c[2]).param("p", "+99412" + (3000000 + i)).param("e", "info" + (i + 1) + "@aztrip.example").param("c", companyId).update();
+      jdbc.sql("INSERT INTO company_status_history (id, company_id, from_status, to_status) VALUES (:id, :c, 'DRAFT', 'APPROVED')").param("id", Ids.next()).param("c", companyId).update();
       jdbc.sql("INSERT INTO company_service_categories (company_id, category_id) SELECT :c, id FROM service_categories WHERE active ON CONFLICT DO NOTHING").param("c", companyId).update();
       companyIds.add(companyId);
       owners.add(reg.me().user().id());

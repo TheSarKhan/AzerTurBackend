@@ -52,7 +52,8 @@ class FlowIT extends MarketIT {
     assertThat(retry.status()).isEqualTo(201);
     assertThat((String) retry.get("$.code")).isEqualTo(code);
     assertThat(jdbc.sql("SELECT count(*) FROM bookings WHERE company_id = :c").param("c", UUID.fromString(c.companyId())).query(Long.class).single()).isEqualTo(1L);
-    assertThat(get("/api/v1/public/tours/" + slug, null).<Integer>get("$.seatsAvailable")).isEqualTo(7);
+    // a request still waiting for the company takes no seats
+    assertThat(get("/api/v1/public/tours/" + slug, null).<Integer>get("$.seatsAvailable")).isEqualTo(10);
 
     // ---- company handles it ----
     var list = get("/api/v1/business/bookings?q=" + code, c.token());
@@ -67,6 +68,7 @@ class FlowIT extends MarketIT {
     var conf = post("/api/v1/business/bookings/" + bookingId + "/actions", c.token(), m("action", "CONFIRM"));
     assertThat(conf.status()).isEqualTo(200);
     assertThat((String) conf.get("$.status")).isEqualTo("CONFIRMED");
+    assertThat(get("/api/v1/public/tours/" + slug, null).<Integer>get("$.seatsAvailable")).isEqualTo(7);
     assertThat(post("/api/v1/business/bookings/" + bookingId + "/actions", c.token(), m("action", "CONFIRM")).status()).isEqualTo(409);
 
     assertThat(post("/api/v1/business/bookings/" + bookingId + "/payments", c.token(), m("amount", 500, "method", "CASH")).status()).isEqualTo(422); // overpayment
@@ -116,19 +118,25 @@ class FlowIT extends MarketIT {
     String slug = get("/api/v1/business/tours/" + tourId, c.token()).get("$.slug");
     String depId = get("/api/v1/public/tours/" + slug, null).get("$.departures[0].id");
 
+    // every request is accepted while seats are free; the race is over confirming them
     int attempts = 12;
+    List<String> ids = new ArrayList<>();
+    for (int i = 0; i < attempts; i++) {
+      var r = post("/api/v1/public/bookings", customerToken(), m("tourId", tourId, "departureId", depId, "adults", 1, "acceptTerms", true, "contact", m("name", "Müştəri Test", "phone", "05011100" + String.format("%02d", i))));
+      assertThat(r.status()).as(r.body()).isEqualTo(201);
+      ids.add(get("/api/v1/business/bookings?q=" + r.<String>get("$.code"), c.token()).get("$.items[0].id"));
+    }
     ExecutorService pool = Executors.newFixedThreadPool(attempts);
     CountDownLatch start = new CountDownLatch(1);
     AtomicInteger ok = new AtomicInteger();
     AtomicInteger full = new AtomicInteger();
     List<Future<?>> futures = new ArrayList<>();
-    for (int i = 0; i < attempts; i++) {
-      int n = i;
+    for (String bookingId : ids) {
       futures.add(pool.submit(() -> {
         start.await();
-        var r = post("/api/v1/public/bookings", customerToken(), m("tourId", tourId, "departureId", depId, "adults", 1, "acceptTerms", true, "contact", m("name", "Müştəri " + n, "phone", "05011100" + String.format("%02d", n))));
-        if (r.status() == 201) ok.incrementAndGet();
-        else if (r.status() == 409 && Set.of("NOT_ENOUGH_SEATS", "TOUR_UNAVAILABLE").contains(r.<String>get("$.code"))) full.incrementAndGet();
+        var r = post("/api/v1/business/bookings/" + bookingId + "/actions", c.token(), m("action", "CONFIRM"));
+        if (r.status() == 200) ok.incrementAndGet();
+        else if (r.status() == 409 && "NOT_ENOUGH_SEATS".equals(r.<String>get("$.code"))) full.incrementAndGet();
         else System.out.println("UNEXPECTED " + r.status() + " " + r.body());
         return null;
       }));

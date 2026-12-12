@@ -86,7 +86,7 @@ public final class BookingDtos {
   public record TrackingView(
       String code, String status, String paymentStatus, String serviceTitle, LocalDate serviceDate, LocalDate serviceEndDate, String currency, BigDecimal total, BigDecimal paid, BigDecimal outstanding,
       int adults, int children, int infants, Instant holdExpiresAt, Instant createdAt, CompanyContact company, List<EventView> timeline, boolean cancellationRequested, List<PaymentView> payments,
-      List<ItemView> items, String message) {}
+      List<ItemView> items, String message, String reason) {}
 
   public record CustomerBookingRow(UUID id, String code, String serviceTitle, String status, String paymentStatus, String currency, BigDecimal total, LocalDate serviceDate, String companyName, UUID tourId, Instant createdAt) {}
 

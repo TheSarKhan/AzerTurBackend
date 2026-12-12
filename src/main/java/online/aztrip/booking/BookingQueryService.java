@@ -1,9 +1,13 @@
 package online.aztrip.booking;
 
 import java.math.BigDecimal;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import online.aztrip.booking.BookingDtos.*;
 import online.aztrip.common.*;
@@ -22,15 +26,37 @@ public class BookingQueryService {
   private final BookingService bookings;
 
   private static final String ROW_SELECT =
-      "b.id, b.code, b.service_title, b.customer_id, c.full_name AS customer_name, b.contact_phone, b.status, b.payment_status, b.source, b.currency, b.total, b.paid_amount - b.refunded_amount AS paid, "
+      "b.id, b.code, b.service_title, b.customer_id, b.contact_name AS customer_name, b.contact_phone, b.status, b.payment_status, b.source, b.currency, b.total, b.paid_amount - b.refunded_amount AS paid, "
           + "b.service_date, b.created_at, au.full_name AS assigned_name, b.hold_expires_at";
   private static final String ROW_FROM =
       "bookings b JOIN customers c ON c.id = b.customer_id LEFT JOIN company_members am ON am.id = b.assigned_member_id LEFT JOIN users au ON au.id = am.user_id";
 
   private static final RowMapper<BookingRow> ROW = (rs, n) -> new BookingRow(rs.getObject("id", UUID.class), rs.getString("code"), rs.getString("service_title"), rs.getObject("customer_id", UUID.class),
-      rs.getString("customer_name"), rs.getString("contact_phone"), rs.getString("status"), rs.getString("payment_status"), rs.getString("source"), rs.getString("currency"), rs.getBigDecimal("total"),
+      rs.getString("customer_name"), contact(rs.getString("contact_phone")), rs.getString("status"), rs.getString("payment_status"), rs.getString("source"), rs.getString("currency"), rs.getBigDecimal("total"),
       rs.getBigDecimal("paid"), rs.getObject("service_date", LocalDate.class), rs.getTimestamp("created_at").toInstant(), rs.getString("assigned_name"),
       rs.getTimestamp("hold_expires_at") == null ? null : rs.getTimestamp("hold_expires_at").toInstant());
+
+  /** A customer's phone or e-mail, for those allowed to see it. */
+  private static String contact(String value) {
+    return CurrentUser.has("customers.contact") ? value : null;
+  }
+
+  private static final Pattern PAYMENT_BODY = Pattern.compile("^(\\d+(?:\\.\\d+)?) ([A-Z]{3}) \\((\\w+)\\)$");
+
+  /** Payment events are stored as "1443.20 USD (CASH)"; show them the way the rest of the page shows money. */
+  static String readable(String kind, String body) {
+    if (!"PAYMENT".equals(kind) || body == null) return body;
+    Matcher m = PAYMENT_BODY.matcher(body);
+    if (!m.matches()) return body;
+    BigDecimal amount = new BigDecimal(m.group(1));
+    DecimalFormatSymbols symbols = new DecimalFormatSymbols(Locale.ROOT);
+    symbols.setGroupingSeparator(' ');
+    symbols.setDecimalSeparator(',');
+    String number = new DecimalFormat(amount.stripTrailingZeros().scale() > 0 ? "#,##0.00" : "#,##0", symbols).format(amount);
+    String currency = switch (m.group(2)) { case "AZN" -> "₼"; case "USD" -> "$"; case "EUR" -> "€"; default -> m.group(2); };
+    String method = switch (m.group(3)) { case "CASH" -> "Nağd"; case "BANK_TRANSFER" -> "Bank köçürməsi"; case "CARD_POS", "CARD" -> "Kart (POS)"; default -> "Digər"; };
+    return "Ödəniş qeydə alındı: " + number + " " + currency + " (" + method + ")";
+  }
 
   public record Filter(String q, String status, String paymentStatus, String source, UUID tourId, UUID assignee, UUID customerId, LocalDate createdFrom, LocalDate createdTo, LocalDate serviceFrom, LocalDate serviceTo) {}
 
@@ -38,7 +64,8 @@ public class BookingQueryService {
     SqlQuery q = new SqlQuery(ROW_SELECT, ROW_FROM).where("b.company_id = :c", "c", companyId);
     if (f.q() != null && !f.q().isBlank()) {
       String like = "%" + f.q().trim().toLowerCase() + "%";
-      q.where("(lower(b.code) LIKE :q OR lower(b.contact_name) LIKE :q OR b.contact_phone LIKE :q OR lower(b.contact_email) LIKE :q OR lower(b.service_title) LIKE :q)", "q", like);
+      String byContact = CurrentUser.has("customers.contact") ? " OR b.contact_phone LIKE :q OR lower(b.contact_email) LIKE :q" : "";
+      q.where("(lower(b.code) LIKE :q OR lower(b.contact_name) LIKE :q OR lower(b.service_title) LIKE :q" + byContact + ")", "q", like);
     }
     q.whereIf(f.status(), "b.status = :st", "st");
     q.whereIf(f.paymentStatus(), "b.payment_status = :ps", "ps");
@@ -97,7 +124,7 @@ public class BookingQueryService {
         .query((rs, n) -> new TravelerView(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getObject(4, LocalDate.class), rs.getString(5), rs.getString(6),
             rs.getString(7) == null ? null : "••••", rs.getObject(8, LocalDate.class), rs.getBoolean(9))).list();
     List<EventView> events = jdbc.sql("SELECT id, kind, from_status, to_status, body, actor_label, created_at FROM booking_events WHERE booking_id = :b ORDER BY created_at, id").param("b", id)
-        .query((rs, n) -> new EventView(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getTimestamp(7).toInstant())).list();
+        .query((rs, n) -> new EventView(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), readable(rs.getString(2), rs.getString(5)), rs.getString(6), rs.getTimestamp(7).toInstant())).list();
     List<PaymentView> payments = jdbc.sql("SELECT p.id, p.amount, p.currency, p.method, p.paid_at, p.reference, p.note, u.full_name, p.voided_at IS NOT NULL, p.void_reason FROM payments p LEFT JOIN users u ON u.id = p.recorded_by WHERE p.booking_id = :b ORDER BY p.paid_at, p.id")
         .param("b", id).query((rs, n) -> new PaymentView(rs.getObject(1, UUID.class), rs.getBigDecimal(2), rs.getString(3), rs.getString(4), rs.getTimestamp(5).toInstant(), rs.getString(6), rs.getString(7), rs.getString(8), rs.getBoolean(9), rs.getString(10))).list();
     List<RefundView> refunds = jdbc.sql("SELECT id, amount, currency, status, method, reason, refunded_at, created_at FROM refunds WHERE booking_id = :b ORDER BY created_at").param("b", id)
@@ -110,14 +137,15 @@ public class BookingQueryService {
     BigDecimal total = (BigDecimal) h.get("total"), paid = (BigDecimal) h.get("paid"), refunded = (BigDecimal) h.get("ref");
     String status = (String) h.get("status");
     List<String> actions = new ArrayList<>();
-    if (CurrentUser.has("bookings.confirm")) actions.addAll(BookingService.TRANSITIONS.getOrDefault(status, Set.of()).stream().sorted().toList());
+    if (CurrentUser.has("bookings.confirm")) actions.addAll(BookingService.TRANSITIONS.getOrDefault(status, Set.of()).stream()
+        .filter(a -> !a.equals("COMPLETE") || total.subtract(paid.subtract(refunded)).signum() <= 0).sorted().toList());
     boolean active = !Set.of("CANCELLED", "REJECTED", "EXPIRED").contains(status);
     if (CurrentUser.has("payments.record")) {
       if (active && total.subtract(paid.subtract(refunded)).signum() > 0) actions.add("RECORD_PAYMENT");
       if (paid.subtract(refunded).signum() > 0) actions.add("REQUEST_REFUND");
     }
-    return new BookingDetail(id, (String) h.get("code"), (String) h.get("source"), status, (String) h.get("ps"), (UUID) h.get("customerId"), (String) h.get("customerName"), (String) h.get("cn"), (String) h.get("cp"),
-        (String) h.get("ce"), (UUID) h.get("tour"), (UUID) h.get("dep"), (UUID) h.get("room"), (String) h.get("title"), (LocalDate) h.get("sd"), (LocalDate) h.get("ed"), (String) h.get("cur"), (int) h.get("a"),
+    return new BookingDetail(id, (String) h.get("code"), (String) h.get("source"), status, (String) h.get("ps"), (UUID) h.get("customerId"), (String) h.get("customerName"), (String) h.get("cn"), contact((String) h.get("cp")),
+        contact((String) h.get("ce")), (UUID) h.get("tour"), (UUID) h.get("dep"), (UUID) h.get("room"), (String) h.get("title"), (LocalDate) h.get("sd"), (LocalDate) h.get("ed"), (String) h.get("cur"), (int) h.get("a"),
         (int) h.get("ch"), (int) h.get("inf"), (int) h.get("seats"), (BigDecimal) h.get("sub"), (BigDecimal) h.get("disc"), total, paid, refunded, total.subtract(paid.subtract(refunded)), (String) h.get("cnote"),
         (String) h.get("inote"), (Instant) h.get("hold"), (UUID) h.get("asg"), (String) h.get("asgName"), (String) h.get("cancel"), (UUID) h.get("lead"), (UUID) h.get("quot"), (UUID) h.get("tr"), (Instant) h.get("conf"),
         (Instant) h.get("comp"), (Instant) h.get("canc"), (Instant) h.get("created"), (long) h.get("ver"), items, travelers, events, payments, refunds, documents, commission, actions);
@@ -128,15 +156,15 @@ public class BookingQueryService {
     var h = jdbc.sql(
             """
             SELECT b.code, b.status, b.payment_status, b.service_title, b.service_date, b.service_end_date, b.currency, b.total, b.paid_amount - b.refunded_amount AS paid, b.adults, b.children, b.infants,
-              b.hold_expires_at, b.created_at, c.brand_name, c.phone, c.email
+              b.hold_expires_at, b.created_at, c.brand_name, c.phone, c.email, b.cancel_reason
             FROM bookings b JOIN companies c ON c.id = b.company_id WHERE b.id = :b
             """)
         .param("b", bookingId).query((rs, n) -> new Object[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getObject(5, LocalDate.class), rs.getObject(6, LocalDate.class), rs.getString(7),
             rs.getBigDecimal(8), rs.getBigDecimal(9), rs.getInt(10), rs.getInt(11), rs.getInt(12), rs.getTimestamp(13) == null ? null : rs.getTimestamp(13).toInstant(), rs.getTimestamp(14).toInstant(),
-            new CompanyContact(rs.getString(15), rs.getString(16), rs.getString(17))}).single();
+            new CompanyContact(rs.getString(15), rs.getString(16), rs.getString(17)), rs.getString(18)}).single();
     // Internal notes never leave the company: customers only see status, payment and system milestones.
     List<EventView> timeline = jdbc.sql("SELECT id, kind, from_status, to_status, body, actor_label, created_at FROM booking_events WHERE booking_id = :b AND kind IN ('CREATED','STATUS','PAYMENT','REFUND','SYSTEM') ORDER BY created_at, id").param("b", bookingId)
-        .query((rs, n) -> new EventView(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getTimestamp(7).toInstant())).list();
+        .query((rs, n) -> new EventView(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), readable(rs.getString(2), rs.getString(5)), rs.getString(6), rs.getTimestamp(7).toInstant())).list();
     boolean requested = timeline.stream().anyMatch(e -> e.body() != null && e.body().startsWith("LƏĞV SORĞUSU"));
     List<PaymentView> payments = jdbc.sql("SELECT id, amount, currency, method, paid_at FROM payments WHERE booking_id = :b AND voided_at IS NULL ORDER BY paid_at").param("b", bookingId)
         .query((rs, n) -> new PaymentView(rs.getObject(1, UUID.class), rs.getBigDecimal(2), rs.getString(3), rs.getString(4), rs.getTimestamp(5).toInstant(), null, null, null, false, null)).list();
@@ -154,7 +182,8 @@ public class BookingQueryService {
     };
     BigDecimal total = (BigDecimal) h[7], paid = (BigDecimal) h[8];
     return new TrackingView((String) h[0], status, (String) h[2], (String) h[3], (LocalDate) h[4], (LocalDate) h[5], (String) h[6], total, paid, total.subtract(paid).max(BigDecimal.ZERO), (int) h[9], (int) h[10], (int) h[11],
-        (Instant) h[12], (Instant) h[13], (CompanyContact) h[14], timeline, requested, payments, items, message);
+        (Instant) h[12], (Instant) h[13], (CompanyContact) h[14], timeline, requested, payments, items, message,
+        "REJECTED".equals(status) || "CANCELLED".equals(status) ? (String) h[15] : null);
   }
 
   public TrackingView trackByCode(String code, String contact) {

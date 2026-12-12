@@ -16,6 +16,16 @@ public class RateLimiter {
   private final StringRedisTemplate redis;
   private final AppProperties props;
 
+  /** Seconds until the window behind {@code key} closes. */
+  public long retryAfter(String key, Duration window) {
+    try {
+      Long ttl = redis.getExpire("rl:" + key);
+      return ttl != null && ttl > 0 ? ttl : window.toSeconds();
+    } catch (RuntimeException e) {
+      return window.toSeconds();
+    }
+  }
+
   public void check(String key, int max, Duration window) {
     if (!props.getRateLimit().isEnabled()) return;
     try {

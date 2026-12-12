@@ -74,6 +74,16 @@ public class CustomerAuthController extends BaseAuthController {
     return withGooglePicture(auth.signInWithGoogle(identity, ClientInfo.from(req)), identity.picture());
   }
 
+  @PostMapping("/google/link")
+  public MeResponse connectGoogle(@Valid @RequestBody GoogleLoginRequest r) {
+    return auth.connectGoogle(online.aztrip.security.CurrentUser.userId(), google.verify(r.credential()));
+  }
+
+  @DeleteMapping("/google/link")
+  public MeResponse disconnectGoogle() {
+    return auth.disconnectGoogle(online.aztrip.security.CurrentUser.userId());
+  }
+
   /** Takes over the Google photo once: never on top of an own photo, and not again after the customer removed it. */
   private AuthResponse withGooglePicture(AuthResponse signedIn, String url) {
     var user = signedIn.me().user().id();

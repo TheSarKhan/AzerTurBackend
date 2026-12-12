@@ -173,6 +173,33 @@ public class AuthService {
         .param("s", subject).param("id", userId).update();
   }
 
+  private static final java.util.regex.Pattern PERSON_NAME = java.util.regex.Pattern.compile("[\\p{L}\\p{M}][\\p{L}\\p{M} .'’\\-]*");
+
+  private static void validateName(String name) {
+    if (name != null && !name.isBlank() && !PERSON_NAME.matcher(name.trim()).matches())
+      throw ApiException.invalid("fullName", "INVALID_NAME", "Ad yalnız hərflərdən ibarət olmalıdır");
+  }
+
+  /** Adds Google sign-in to the account the customer is already in. */
+  @Transactional
+  public MeResponse connectGoogle(UUID userId, GoogleTokenVerifier.GoogleIdentity g) {
+    boolean taken = jdbc.sql("SELECT EXISTS (SELECT 1 FROM users WHERE google_sub = :s AND user_type = 'CUSTOMER' AND id <> :u)")
+        .param("s", g.subject()).param("u", userId).query(Boolean.class).single();
+    if (taken) throw ApiException.conflict("GOOGLE_TAKEN", "Bu Google hesabı başqa hesaba bağlıdır");
+    jdbc.sql("UPDATE users SET google_sub = :s, updated_at = now() WHERE id = :id").param("s", g.subject()).param("id", userId).update();
+    audit.log("auth.google_connected", "USER", userId, null, null);
+    return me(userId, null);
+  }
+
+  @Transactional
+  public MeResponse disconnectGoogle(UUID userId) {
+    if (requireUser(userId).passwordHash() == null)
+      throw ApiException.conflict("PASSWORD_REQUIRED", "Əvvəlcə parol təyin edin, yoxsa hesaba girə bilməzsiniz");
+    jdbc.sql("UPDATE users SET google_sub = NULL, updated_at = now() WHERE id = :id").param("id", userId).update();
+    audit.log("auth.google_disconnected", "USER", userId, null, null);
+    return me(userId, null);
+  }
+
   static void validatePassword(String password) {
     boolean letter = password.chars().anyMatch(Character::isLetter);
     boolean digit = password.chars().anyMatch(Character::isDigit);
@@ -359,6 +386,7 @@ public class AuthService {
 
   @Transactional
   public MeResponse updateDetails(UUID userId, CustomerDetailsRequest r) {
+    validateName(r.fullName());
     if (r.birthDate() != null && r.birthDate().getYear() < 1900)
       throw ApiException.invalid("birthDate", "INVALID_DATE", "Doğum tarixi düzgün deyil");
     jdbc.sql("UPDATE users SET full_name = :n, phone = :p, birth_date = :b, gender = :g, country = :co, city = :ci, updated_at = now() WHERE id = :id")
@@ -496,6 +524,7 @@ public class AuthService {
 
   @Transactional
   public MeResponse updateProfile(UUID userId, UUID companyId, UpdateProfileRequest r) {
+    validateName(r.fullName());
     jdbc.sql("UPDATE users SET full_name = :n, phone = :p, locale = COALESCE(:l, locale), updated_at = now() WHERE id = :id")
         .param("n", r.fullName().trim()).param("p", Text.phone(r.phone())).param("l", r.locale()).param("id", userId).update();
     return me(userId, companyId);

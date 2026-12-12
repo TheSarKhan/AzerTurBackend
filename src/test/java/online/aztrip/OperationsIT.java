@@ -26,7 +26,7 @@ class OperationsIT extends MarketIT {
     String slug = get("/api/v1/business/tours/" + tourId, c.token()).get("$.slug");
     String depId = get("/api/v1/public/tours/" + slug, null).get("$.departures[0].id");
     String code = book(tourId, depId, 3, "0501110001");
-    assertThat(get("/api/v1/public/tours/" + slug, null).<Integer>get("$.seatsAvailable")).isEqualTo(1);
+    assertThat(get("/api/v1/public/tours/" + slug, null).<Integer>get("$.seatsAvailable")).isEqualTo(4);
 
     jdbc.sql("UPDATE bookings SET hold_expires_at = now() - interval '1 minute' WHERE code = :c").param("c", code).update();
     jobs.expireBookingHolds();
@@ -79,6 +79,9 @@ class OperationsIT extends MarketIT {
     String code = book(tourId, depId, 2, "0501110003");
     String id = get("/api/v1/business/bookings?q=" + code, c.token()).get("$.items[0].id");
     post("/api/v1/business/bookings/" + id + "/actions", c.token(), m("action", "CONFIRM"));
+    var early = post("/api/v1/business/bookings/" + id + "/actions", c.token(), m("action", "COMPLETE"));
+    assertThat((String) early.get("$.code")).isEqualTo("PAYMENT_REQUIRED");
+    post("/api/v1/business/bookings/" + id + "/payments", c.token(), m("amount", 360, "method", "CASH"));
     post("/api/v1/business/bookings/" + id + "/actions", c.token(), m("action", "COMPLETE"));
     var commission = jdbc.sql("SELECT cr.amount, cr.status FROM commission_records cr JOIN bookings b ON b.id = cr.booking_id WHERE b.code = :c").param("c", code).query((rs, n) -> new Object[] {rs.getBigDecimal(1), rs.getString(2)}).single();
     assertThat((BigDecimal) commission[0]).isEqualByComparingTo("36.00"); // 10% of 360

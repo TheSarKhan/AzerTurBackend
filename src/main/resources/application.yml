@@ -26,6 +26,8 @@ spring:
           in_clause_parameter_padding: true
   jackson:
     deserialization:
+      # 1.5 travellers is an error, not 1
+      accept-float-as-int: false
       fail-on-null-for-primitives: false
   flyway:
     enabled: true
@@ -101,7 +103,7 @@ app:
     field-key: ${FIELD_ENCRYPTION_KEY:}
     access-token-minutes: ${ACCESS_TOKEN_MINUTES:15}
     refresh-token-days: ${REFRESH_TOKEN_DAYS:30}
-    max-failed-logins: 8
+    max-failed-logins: 5
     lockout-minutes: 15
     admin-mfa-required: ${ADMIN_MFA_REQUIRED:false}
   bootstrap-admin:

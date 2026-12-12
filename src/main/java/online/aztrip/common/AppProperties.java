@@ -34,7 +34,7 @@ public class AppProperties {
     private String fieldKey = "";
     private int accessTokenMinutes = 15;
     private int refreshTokenDays = 30;
-    private int maxFailedLogins = 8;
+    private int maxFailedLogins = 5;
     private int lockoutMinutes = 15;
     private boolean adminMfaRequired = false;
   }

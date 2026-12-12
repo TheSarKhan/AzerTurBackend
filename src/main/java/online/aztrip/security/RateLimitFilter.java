@@ -49,16 +49,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
     String path = request.getRequestURI();
+    long retryAfter = 60;
+    Rule hit = null;
     try {
       for (Rule r : RULES) {
         if (r.method().equals(request.getMethod()) && path.endsWith(r.suffix()) && path.startsWith("/api/v1/")) {
+          hit = r;
           limiter.check(r.name() + ":" + request.getRemoteAddr(), r.max(), r.window());
           break;
         }
       }
     } catch (ApiException e) {
       response.setStatus(429);
-      response.setHeader("Retry-After", "60");
+      if (hit != null) retryAfter = limiter.retryAfter(hit.name() + ":" + request.getRemoteAddr(), hit.window());
+      response.setHeader("Retry-After", Long.toString(retryAfter));
       response.setContentType("application/problem+json");
       response.setCharacterEncoding("UTF-8");
       response.getWriter()

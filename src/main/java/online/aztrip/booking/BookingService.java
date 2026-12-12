@@ -68,6 +68,7 @@ public class BookingService {
         throw ApiException.conflict("REQUEST_IN_PROGRESS", "Sorğu artıq emal olunur");
       }
     }
+    online.aztrip.common.Travelers.check(r.adults(), r.children(), r.infants());
     TourInfo t = tourInfo(r.tourId());
     if (!"PUBLISHED".equals(t.status()) || !"APPROVED".equals(t.companyStatus())) throw ApiException.conflict("TOUR_UNAVAILABLE", "Bu tur hazırda rezervasiya üçün açıq deyil");
     Quote quote = pricing.quote(r.tourId(), new QuoteRequest(r.departureId(), r.roomOptionId(), r.adults(), r.children(), r.infants(), r.packages()));
@@ -100,12 +101,12 @@ public class BookingService {
     jdbc.sql("UPDATE tours SET popularity = popularity + 3 WHERE id = :t").param("t", r.tourId()).update();
     if (idempotencyKey != null && !idempotencyKey.isBlank()) jdbc.sql("UPDATE idempotency_keys SET result_id = :r WHERE scope = 'booking' AND key_hash = :h").param("r", id).param("h", Crypto.sha256(idempotencyKey.trim())).update();
 
-    notifications.toCompanyWithEmail(companyId, "bookings.view", "booking.new", "Yeni rezervasiya sorğusu", code + " — " + t.title() + " — " + r.contact().name() + " " + r.contact().phone(), props.getUrls().getBusiness() + "/bookings/" + id);
+    notifications.toCompanyWithEmail(companyId, "bookings.view", "booking.new", "Yeni rezervasiya sorğusu", code + " — " + t.title() + " — " + r.contact().name(), props.getUrls().getBusiness() + "/bookings/" + id);
     String link = props.getUrls().getMarketplace() + "/account";
     if (r.contact().email() != null && !r.contact().email().isBlank())
       email.queue(r.contact().email(), "AzTrip: sorğunuz qəbul edildi (" + code + ")",
           "Salam " + r.contact().name() + ",\n\n" + t.companyName() + " şirkətinə rezervasiya sorğunuz göndərildi.\nSorğu nömrəsi: " + code + "\nXidmət: " + t.title() + "\nCəmi: " + quote.total() + " " + quote.currency()
-              + "\n\nBu mərhələdə ödəniş alınmayıb və rezervasiya hələ təsdiqlənməyib. Şirkət sizinlə əlaqə saxlayıb təsdiq edəcək. Yerlər " + t.holdHours() + " saat müddətinə saxlanılır.\nSorğunun vəziyyətini izləyin: " + link);
+              + "\n\nBu mərhələdə ödəniş alınmayıb və rezervasiya hələ təsdiqlənməyib. Şirkət " + t.holdHours() + " saat ərzində cavab verməlidir. Yer yalnız təsdiqdən sonra sizə ayrılır.\nSorğunun vəziyyətini izləyin: " + link);
     audit.log("booking.created", "BOOKING", id, companyId, code);
     return confirmation(id);
   }
@@ -266,8 +267,10 @@ public class BookingService {
       case "COMPLETE" -> "COMPLETED";
       default -> throw ApiException.invalid("action", "INVALID_ACTION", "Əməliyyat yanlışdır");
     };
+    if (action.equals("COMPLETE") && !paidInFull(bookingId))
+      throw ApiException.conflict("PAYMENT_REQUIRED", "Ödəniş tam edilməyib, rezervasiyanı tamamlamaq olmaz");
     if (action.equals("CONFIRM") && b.departureId() != null) {
-      if (b.holdExpiresAt() != null && b.holdExpiresAt().isBefore(Instant.now())) throw ApiException.conflict("HOLD_EXPIRED", "Yer rezervinin müddəti bitib, yeni rezervasiya yaradın");
+      if (b.holdExpiresAt() != null && b.holdExpiresAt().isBefore(Instant.now())) throw ApiException.conflict("HOLD_EXPIRED", "Cavab müddəti bitib, yeni rezervasiya yaradın");
       inventory.confirm(bookingId);
     }
     if (Set.of("REJECT", "CANCEL").contains(action)) {
@@ -292,7 +295,27 @@ public class BookingService {
     notifyCustomerOfStatus(bookingId, b, to, reason);
   }
 
+  private boolean paidInFull(UUID bookingId) {
+    return jdbc.sql("SELECT total <= paid_amount - refunded_amount FROM bookings WHERE id = :b").param("b", bookingId).query(Boolean.class).single();
+  }
+
+  private void notifyInAccount(UUID bookingId, String status, String text) {
+    String title = switch (status) {
+      case "CONFIRMED" -> "Rezervasiyanız təsdiqləndi";
+      case "REJECTED" -> "Şirkət sorğunuzu rədd etdi";
+      case "CANCELLED" -> "Rezervasiyanız ləğv edildi";
+      case "COMPLETED" -> "Səyahətiniz tamamlandı";
+      case "EXPIRED" -> "Sorğunun cavab müddəti bitdi";
+      default -> null;
+    };
+    if (title == null) return;
+    jdbc.sql("SELECT account_user_id FROM bookings WHERE id = :b AND account_user_id IS NOT NULL").param("b", bookingId).query(UUID.class).optional()
+        .ifPresent(user -> notifications.toUser(user, null, "booking." + status.toLowerCase(), title, text, "/account/bookings/" + bookingId));
+  }
+
   private void notifyCustomerOfStatus(UUID bookingId, Locked b, String to, String reason) {
+    boolean explained = reason != null && !reason.isBlank() && Set.of("REJECTED", "CANCELLED").contains(to);
+    notifyInAccount(bookingId, to, b.code() + " — " + b.title() + (explained ? ". Səbəb: " + reason.trim() : ""));
     if (b.contactEmail() == null) return;
     String link = props.getUrls().getMarketplace() + "/account";
     String subject = switch (to) {
@@ -317,8 +340,9 @@ public class BookingService {
     jdbc.sql("UPDATE bookings SET status = 'EXPIRED', hold_expires_at = NULL, updated_at = now(), version = version + 1 WHERE id = :b").param("b", bookingId).update();
     recomputePayment(bookingId);
     event(bookingId, "STATUS", (String) b[1], "EXPIRED", "Təsdiq müddəti bitdi", null, "Sistem");
+    notifyInAccount(bookingId, "EXPIRED", b[2] + " — " + b[3]);
     notifications.toCompany((UUID) b[0], "bookings.view", "booking.expired", "Rezervasiya sorğusunun müddəti bitdi", b[2] + " — " + b[3], "/bookings/" + bookingId);
-    if (b[4] != null) email.queue((String) b[4], "AzTrip: rezervasiya sorğusu bağlandı (" + b[2] + ")", "Salam " + b[5] + ",\n\n" + b[3] + " üzrə sorğunuz şirkət tərəfindən vaxtında təsdiqlənmədiyi üçün bağlandı və yerlər azad edildi. Yenidən sorğu göndərə və ya başqa təklifə baxa bilərsiniz.");
+    if (b[4] != null) email.queue((String) b[4], "AzTrip: rezervasiya sorğusu bağlandı (" + b[2] + ")", "Salam " + b[5] + ",\n\n" + b[3] + " üzrə sorğunuz şirkət tərəfindən vaxtında təsdiqlənmədiyi üçün bağlandı. Yenidən sorğu göndərə və ya başqa təklifə baxa bilərsiniz.");
     audit.log("booking.expired", "BOOKING", bookingId, (UUID) b[0], null);
   }
 

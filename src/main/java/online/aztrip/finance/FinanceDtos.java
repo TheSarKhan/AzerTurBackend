@@ -39,7 +39,7 @@ public final class FinanceDtos {
   public record UpcomingDeparture(UUID tourId, String title, LocalDate date, int capacity, int booked) {}
 
   public record Dashboard(LocalDate from, LocalDate to, long bookings, long newBookings, long confirmedBookings, long activeTours, long newLeads, long openTasks, long overdueTasks, List<Money> sales,
-      List<Money> revenue, List<Money> expenses, List<Money> receivables, List<SeriesPoint> series, List<Kpi> bySource, List<Activity> recent, List<UpcomingDeparture> upcoming) {}
+      List<Money> revenue, List<Money> refunds, List<Money> expenses, List<Money> receivables, List<SeriesPoint> series, List<Kpi> bySource, List<Activity> recent, List<UpcomingDeparture> upcoming) {}
 
   // ---- reports ----
   public record ReportRow(String key, String label, long count, String currency, BigDecimal amount) {}

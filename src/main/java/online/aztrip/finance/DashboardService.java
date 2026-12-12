@@ -50,6 +50,7 @@ public class DashboardService {
     long overdue = count("SELECT count(*) FROM tasks WHERE company_id = :c AND completed_at IS NULL AND due_at < now() AND (CAST(:m AS uuid) IS NULL OR assignee_member_id = CAST(:m AS uuid))", "c", companyId, "m", memberId);
     List<Money> sales = money("SELECT currency, sum(total) FROM bookings WHERE company_id = :c AND " + live + " AND created_at >= :f AND created_at < :t GROUP BY currency ORDER BY currency", "c", companyId, "f", f, "t", t);
     List<Money> revenue = money("SELECT currency, sum(amount) FROM payments WHERE company_id = :c AND voided_at IS NULL AND paid_at >= :f AND paid_at < :t GROUP BY currency ORDER BY currency", "c", companyId, "f", f, "t", t);
+    List<Money> refunds = money("SELECT currency, sum(amount) FROM refunds WHERE company_id = :c AND status = 'COMPLETED' AND refunded_at >= :f AND refunded_at < :t GROUP BY currency ORDER BY currency", "c", companyId, "f", f, "t", t);
     List<Money> expenses = money("SELECT currency, sum(amount) FROM expenses WHERE company_id = :c AND deleted_at IS NULL AND incurred_on BETWEEN :fd AND :td GROUP BY currency ORDER BY currency", "c", companyId, "fd", from, "td", to);
     List<Money> receivables = money("SELECT currency, sum(total - (paid_amount - refunded_amount)) FROM bookings WHERE company_id = :c AND " + live + " AND total > paid_amount - refunded_amount GROUP BY currency ORDER BY currency", "c", companyId);
 
@@ -85,7 +86,7 @@ public class DashboardService {
             WHERE t.company_id = :c AND d.status = 'OPEN' AND d.departure_date >= current_date AND t.status IN ('PUBLISHED','SOLD_OUT') ORDER BY d.departure_date LIMIT 8
             """)
         .param("c", companyId).query((rs, n) -> new UpcomingDeparture(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, LocalDate.class), rs.getInt(4), rs.getInt(5))).list();
-    return new Dashboard(from, to, bookings, fresh, confirmed, tours, leads, openTasks, overdue, sales, revenue, expenses, receivables, series, bySource, top, upcoming);
+    return new Dashboard(from, to, bookings, fresh, confirmed, tours, leads, openTasks, overdue, sales, revenue, refunds, expenses, receivables, series, bySource, top, upcoming);
   }
 
   // ---------------- reports ----------------

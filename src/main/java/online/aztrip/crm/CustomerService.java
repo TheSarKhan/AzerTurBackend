@@ -104,6 +104,13 @@ public class CustomerService {
     String p = Text.requirePhone("phone", r.phone());
     String e = Text.email(Text.blankToNull(r.email()));
     String name = Text.name(r.fullName());
+    // whoever cannot see the contact details sends none back: the stored ones must survive the save
+    if (!online.aztrip.security.CurrentUser.has("customers.contact")) {
+      var stored = jdbc.sql("SELECT phone, email FROM customers WHERE id = :id AND company_id = :c").param("id", id).param("c", companyId)
+          .query((rs, n) -> new String[] {rs.getString(1), rs.getString(2)}).single();
+      p = stored[0];
+      e = stored[1];
+    }
     if (p == null && e == null) throw ApiException.invalid("phone", "CONTACT_REQUIRED", "Telefon və ya e-poçt göstərilməlidir");
     if (!force) rejectDuplicate(companyId, p, e, id);
     checkAssignee(companyId, r.assignedMemberId());
@@ -135,7 +142,7 @@ public class CustomerService {
     query.whereIf(source, "c.source = :src", "src");
     query.whereIf(assignee, "c.assigned_member_id = :as", "as");
     String order = Sorts.order(sort, Map.of("name", "c.full_name", "createdAt", "c.created_at", "bookings", "bookings"), "c.created_at DESC", "c.id");
-    return query.page(jdbc, paging, order, (rs, n) -> new CustomerRow(rs.getObject("id", UUID.class), rs.getString("full_name"), rs.getString("phone"), rs.getString("email"), rs.getString("source"),
+    return query.page(jdbc, paging, order, (rs, n) -> new CustomerRow(rs.getObject("id", UUID.class), rs.getString("full_name"), contact(rs.getString("phone")), contact(rs.getString("email")), rs.getString("source"),
         rs.getObject("assigned_member_id", UUID.class), rs.getString("assigned_name"), rs.getLong("bookings"), rs.getTimestamp("created_at").toInstant()));
   }
 
@@ -154,7 +161,7 @@ public class CustomerService {
         }).list();
     long bookings = jdbc.sql("SELECT count(*) FROM bookings WHERE customer_id = :id AND company_id = :c").param("id", id).param("c", companyId).query(Long.class).single();
     long leads = jdbc.sql("SELECT count(*) FROM leads WHERE customer_id = :id AND company_id = :c").param("id", id).param("c", companyId).query(Long.class).single();
-    return new CustomerOverview(id, (String) c[0], (String) c[1], (String) c[2], (LocalDate) c[3], (String) c[4], (UUID) c[5], (String) c[6], (String) c[7], (boolean) c[8], (Instant) c[9], billed, paid, outstanding, bookings, leads);
+    return new CustomerOverview(id, (String) c[0], contact((String) c[1]), contact((String) c[2]), (LocalDate) c[3], (String) c[4], (UUID) c[5], (String) c[6], (String) c[7], (boolean) c[8], (Instant) c[9], billed, paid, outstanding, bookings, leads);
   }
 
   @Transactional(readOnly = true)
@@ -170,13 +177,18 @@ public class CustomerService {
         .param("id", id).param("c", companyId).query((rs, n) -> new CustomerLead(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getBigDecimal(4), rs.getString(5), rs.getTimestamp(6).toInstant())).list();
   }
 
+  /** A customer's phone or e-mail, for those allowed to see it. */
+  private static String contact(String value) {
+    return online.aztrip.security.CurrentUser.has("customers.contact") ? value : null;
+  }
+
   /** CSV with spreadsheet-injection protection: cells starting with = + - @ are prefixed. */
   @Transactional
   public String exportCsv(UUID companyId) {
     StringBuilder sb = new StringBuilder("﻿Ad,Telefon,E-poçt,Mənbə,Rezervasiya sayı,Yaradılıb\n");
     jdbc.sql("SELECT c.full_name, c.phone, c.email, c.source, c.created_at, (SELECT count(*) FROM bookings b WHERE b.customer_id = c.id) AS n FROM customers c WHERE c.company_id = :c AND c.deleted_at IS NULL ORDER BY c.created_at DESC LIMIT 50000")
         .param("c", companyId).query((rs, i) -> {
-          sb.append(csv(rs.getString(1))).append(',').append(csv(rs.getString(2))).append(',').append(csv(rs.getString(3))).append(',').append(csv(rs.getString(4))).append(',').append(rs.getLong(6)).append(',')
+          sb.append(csv(rs.getString(1))).append(',').append(csv(contact(rs.getString(2)))).append(',').append(csv(contact(rs.getString(3)))).append(',').append(csv(rs.getString(4))).append(',').append(rs.getLong(6)).append(',')
               .append(rs.getTimestamp(5).toInstant()).append('\n');
           return 0;
         }).list();

@@ -70,6 +70,7 @@ public class CatalogControllers {
 
     @PostMapping("/tours/{slug}/quote")
     public Quote quote(@PathVariable String slug, @Valid @RequestBody QuoteRequest r) {
+      online.aztrip.common.Travelers.check(r.adults(), r.children(), r.infants());
       return pricing.quote(queries.detail(slug).id(), r);
     }
 

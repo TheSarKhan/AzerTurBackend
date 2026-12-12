@@ -47,6 +47,7 @@ public class TravelRequestService {
   // ---------------- create and match ----------------
   @Transactional
   public Created create(CreateRequest r, UUID userId) {
+    online.aztrip.common.Travelers.check(r.adults(), r.children(), r.infants());
     if (r.dateFrom() != null && r.dateFrom().isBefore(LocalDate.now())) throw ApiException.invalid("dateFrom", "PAST_DATE", "Keçmiş tarix seçilə bilməz");
     if (r.dateFrom() != null && r.dateTo() != null && r.dateTo().isBefore(r.dateFrom())) throw ApiException.invalid("dateTo", "INVALID_RANGE", "Bitmə tarixi başlanğıcdan əvvəl ola bilməz");
     if (r.budgetMin() != null && r.budgetMax() != null && r.budgetMin().compareTo(r.budgetMax()) > 0) throw ApiException.invalid("budgetMax", "INVALID_BUDGET", "Maksimum büdcə minimumdan az ola bilməz");
@@ -191,7 +192,7 @@ public class TravelRequestService {
         .param("am", offer[2]).param("cur", offer[3]).update();
     jdbc.sql("UPDATE bookings SET lead_id = :l WHERE id = :b").param("l", leadId).param("b", bookingId).update();
     String bookingCode = jdbc.sql("SELECT code FROM bookings WHERE id = :b").param("b", bookingId).query(String.class).single();
-    notifications.toCompanyWithEmail(companyId, "bookings.view", "request.selected", "Təklifiniz seçildi", req[10] + " — " + req[1] + " " + req[2] + " (" + bookingCode + ")", props.getUrls().getBusiness() + "/bookings/" + bookingId);
+    notifications.toCompanyWithEmail(companyId, "bookings.view", "request.selected", "Təklifiniz seçildi", req[10] + " — " + req[1] + " (" + bookingCode + ")", props.getUrls().getBusiness() + "/bookings/" + bookingId);
     List<UUID> others = jdbc.sql("SELECT company_id FROM request_offers WHERE request_id = :r AND status = 'REJECTED'").param("r", requestId).query(UUID.class).list();
     for (UUID o : others) notifications.toCompany(o, "requests.view", "request.not_selected", "Başqa təklif seçildi", String.valueOf(req[10]), props.getUrls().getBusiness() + "/requests/" + requestId);
     audit.log("request.offer_selected", "TRAVEL_REQUEST", requestId, companyId, offerId.toString());
