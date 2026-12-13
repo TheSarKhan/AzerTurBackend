@@ -48,7 +48,7 @@ public class CompanyService {
   // ---------- registration ----------
   @Transactional
   public AuthResponse register(PartnerRegistrationRequest r, ClientInfo client) {
-    Created created = create(r);
+    Created created = create(r, true);
     return auth.startSession(created.userId(), created.company().getId(), created.memberId(), client);
   }
 
@@ -59,16 +59,38 @@ public class CompanyService {
   @Transactional
   public void apply(PartnerRegistrationRequest r) {
     if (blank(r.voen())) throw ApiException.invalid("voen", "VOEN_REQUIRED", "VÖEN tələb olunur");
-    Created created = create(r);
+    Created created = create(r, true);
     Company c = created.company();
     c.setSubmittedAt(java.time.Instant.now());
     transition(c, "PENDING_REVIEW", null, created.userId());
-    notifications.toAdmins("platform.companies.review", "company.submitted", "Yeni şirkət yoxlama gözləyir", c.getBrandName(), "/companies/" + c.getId());
+    announce(c);
+  }
+
+  private void announce(Company c) {
+    String link = "/companies/" + c.getId();
+    notifications.toAdminsWithEmail("platform.companies.review", "company.submitted", "Yeni şirkət yoxlama gözləyir", c.getBrandName(), link, props.getUrls().getAdmin() + link);
+  }
+
+  /** An administrator opens the account for a company: it is approved at once and the owner signs in with the given password. */
+  @Transactional
+  public CompanyView createByAdmin(PartnerRegistrationRequest r) {
+    if (blank(r.voen())) throw ApiException.invalid("voen", "VOEN_REQUIRED", "VÖEN tələb olunur");
+    Created created = create(r, false);
+    Company c = created.company();
+    c.setSubmittedAt(java.time.Instant.now());
+    transition(c, "PENDING_REVIEW", null, created.userId());
+    verifyOwnerEmail(c.getId());
+    transition(c, "APPROVED", null, CurrentUser.userId());
+    email.queue(c.getEmail(), "AzTrip: şirkət hesabınız hazırdır",
+        "Salam " + c.getRepresentativeName() + ",\n\n" + c.getBrandName() + " üçün AzTrip-də hesab açıldı.\nGiriş: " + props.getUrls().getBusiness()
+            + "\nE-poçt: " + c.getEmail() + "\n\nParolu administratordan alın və ya \"Şifrəni unutdum\" ilə özünüz təyin edin.");
+    audit.log("company.created_by_admin", "COMPANY", c.getId(), c.getId(), c.getBrandName());
+    return toView(c);
   }
 
   private record Created(UUID userId, Company company, UUID memberId) {}
 
-  private Created create(PartnerRegistrationRequest r) {
+  private Created create(PartnerRegistrationRequest r, boolean sendVerification) {
     UUID userId = auth.createUser(r.email(), r.fullName(), r.phone(), r.password(), UserType.BUSINESS, "ACTIVE");
     Company c = new Company();
     c.setLegalName(r.legalName().trim());
@@ -95,7 +117,7 @@ public class CompanyService {
     syncCategories(c.getId(), r.categoryIds());
     jdbc.sql("INSERT INTO company_status_history (id, company_id, from_status, to_status, actor_user_id) VALUES (:id, :c, NULL, 'DRAFT', :u)")
         .param("id", Ids.next()).param("c", c.getId()).param("u", userId).update();
-    auth.sendVerification(userId, UserType.BUSINESS, Text.email(r.email()));
+    if (sendVerification) auth.sendVerification(userId, UserType.BUSINESS, Text.email(r.email()));
     audit.log("company.registered", "COMPANY", c.getId(), c.getId(), c.getBrandName());
     return new Created(userId, c, memberId);
   }
@@ -324,7 +346,7 @@ public class CompanyService {
     if (!missing.isEmpty()) throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "COMPANY_INCOMPLETE", "Qeydiyyat məlumatları tam deyil", missing);
     c.setSubmittedAt(java.time.Instant.now());
     transition(c, "PENDING_REVIEW", null, CurrentUser.userId());
-    notifications.toAdmins("platform.companies.review", "company.submitted", "Yeni şirkət yoxlama gözləyir", c.getBrandName(), "/companies/" + c.getId());
+    announce(c);
     if (props.getDev().isAutoApprove()) {
       transition(c, "APPROVED", "Avtomatik təsdiq (inkişaf konfiqurasiyası)", null);
     }

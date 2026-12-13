@@ -175,7 +175,7 @@ public class AuthService {
 
   private static final java.util.regex.Pattern PERSON_NAME = java.util.regex.Pattern.compile("[\\p{L}\\p{M}][\\p{L}\\p{M} .'’\\-]*");
 
-  private static void validateName(String name) {
+  static void validateName(String name) {
     if (name != null && !name.isBlank() && !PERSON_NAME.matcher(name.trim()).matches())
       throw ApiException.invalid("fullName", "INVALID_NAME", "Ad yalnız hərflərdən ibarət olmalıdır");
   }

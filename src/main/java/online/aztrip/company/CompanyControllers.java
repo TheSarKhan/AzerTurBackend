@@ -162,6 +162,13 @@ public class CompanyControllers {
       return new AdminCompanyDetail(service.view(id), service.documents(id), service.bankAccounts(id), service.history(id));
     }
 
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('platform.companies.review')")
+    public CompanyView create(@Valid @RequestBody PartnerRegistrationRequest r) {
+      return service.createByAdmin(r);
+    }
+
     @PostMapping("/{id}/review")
     @PreAuthorize("hasAuthority('platform.companies.review')")
     public CompanyView review(@PathVariable UUID id, @Valid @RequestBody ReviewRequest r) {

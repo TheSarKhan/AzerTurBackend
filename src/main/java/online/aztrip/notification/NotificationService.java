@@ -51,6 +51,22 @@ public class NotificationService {
     email.queue(to, title, body + (link == null ? "" : "\n\n" + link));
   }
 
+  /** Like {@link #toAdmins}, and also mails each of them; for things that wait for an administrator's decision. */
+  public void toAdminsWithEmail(String permission, String type, String title, String body, String link, String url) {
+    toAdmins(permission, type, title, body, link);
+    jdbc.sql(
+            """
+            SELECT u.email FROM platform_admins a
+            JOIN users u ON u.id = a.user_id AND u.status <> 'DISABLED'
+            JOIN roles r ON r.id = a.role_id
+            WHERE a.status = 'ACTIVE' AND (r.is_system OR EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_code = :perm))
+            """)
+        .param("perm", permission)
+        .query(String.class)
+        .list()
+        .forEach(to -> email.queue(to, "AzTrip: " + title, body + "\n\n" + url));
+  }
+
   /** Notifies platform administrators holding the permission. */
   public void toAdmins(String permission, String type, String title, String body, String link) {
     jdbc.sql(
@@ -58,8 +74,8 @@ public class NotificationService {
             INSERT INTO notifications (id, user_id, company_id, type, title, body, link)
             SELECT gen_random_uuid(), a.user_id, NULL, :t, :title, :body, :link
             FROM platform_admins a
-            JOIN role_permissions rp ON rp.role_id = a.role_id AND rp.permission_code = :perm
-            WHERE a.status = 'ACTIVE'
+            JOIN roles r ON r.id = a.role_id
+            WHERE a.status = 'ACTIVE' AND (r.is_system OR EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_code = :perm))
             """)
         .param("t", type)
         .param("title", title)

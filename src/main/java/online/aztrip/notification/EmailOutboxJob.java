@@ -2,6 +2,7 @@ package online.aztrip.notification;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import online.aztrip.common.AppProperties;
@@ -17,6 +18,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @RequiredArgsConstructor
 public class EmailOutboxJob {
   private record Pending(UUID id, String to, String subject, String body, int attempts) {}
+
+  static final Pattern UNDELIVERABLE = Pattern.compile("(\\.(example|test|invalid|localhost)|@example\\.(com|org|net))\\s*$", Pattern.CASE_INSENSITIVE);
 
   private final JdbcClient jdbc;
   private final JavaMailSender mail;
@@ -38,6 +41,11 @@ public class EmailOutboxJob {
                   .query((rs, n) -> new Pending(rs.getObject("id", UUID.class), rs.getString("to_email"), rs.getString("subject"), rs.getString("body"), rs.getInt("attempts")))
                   .list();
           for (Pending p : batch) {
+            // seed and deleted accounts have addresses that can never receive; sending to them only earns bounces
+            if (UNDELIVERABLE.matcher(p.to()).find()) {
+              jdbc.sql("UPDATE email_outbox SET status='FAILED', last_error='Reserved test address' WHERE id=:id").param("id", p.id()).update();
+              continue;
+            }
             try {
               SimpleMailMessage m = new SimpleMailMessage();
               m.setFrom(props.getMail().getFrom());
