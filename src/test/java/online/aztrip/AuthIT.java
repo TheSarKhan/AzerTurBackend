@@ -52,6 +52,14 @@ class AuthIT extends BaseIT {
   }
 
   @Test
+  void passwordResetReachesTheOwnerFromAnyWindow() {
+    registerCustomer("anywindow@example.com", "Secret123", "");
+    for (String window : new String[] {"/api/v1/auth", "/api/v1/business/auth", "/api/v1/admin/auth"})
+      assertThat(post(window + "/forgot-password", null, m("email", "anywindow@example.com")).status()).isEqualTo(202);
+    assertThat(mails("anywindow@example.com", "bərpası")).isEqualTo(3L);
+  }
+
+  @Test
   void signUpAnswersTheSameWhetherOrNotTheAddressIsTaken() {
     var first = post("/api/v1/auth/register", null, m("email", "quick@example.com", "password", "Secret123"));
     registerCustomer("taken@example.com", "Secret123", "");

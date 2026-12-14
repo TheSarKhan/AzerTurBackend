@@ -290,9 +290,9 @@ public class AuthService {
 
   /** Sends the confirmation letter again. Silent about whether there is such an account. */
   @Transactional
-  public void resendVerificationTo(UserType type, String emailValue) {
-    findByEmail(emailValue, type).filter(u -> u.emailVerifiedAt() == null && !"DISABLED".equals(u.status()) && u.passwordHash() != null)
-        .ifPresent(u -> sendVerification(u.id(), type, u.email()));
+  public void resendVerificationTo(String emailValue) {
+    findAnyByEmail(emailValue).filter(u -> u.emailVerifiedAt() == null && !"DISABLED".equals(u.status()) && u.passwordHash() != null)
+        .ifPresent(u -> sendVerification(u.id(), u.type(), u.email()));
   }
 
   /** Booking and travel requests are only open to a confirmed address. */
@@ -572,17 +572,19 @@ public class AuthService {
   /** A password reset link works once and only for this long. */
   static final Duration RESET_LINK_LIFETIME = Duration.ofMinutes(15);
 
+  /**
+   * Whichever window it is asked from, the letter goes to the owner of the address and leads to the panel of their own account.
+   * An address has one account, so staying silent because it is of another kind would only leave the owner waiting for nothing.
+   */
   @Transactional
-  public void forgotPassword(UserType type, String emailValue) {
-    // the marketplace window serves company accounts too, so its "forgot password" has to find them
-    UserType account = type == UserType.CUSTOMER && findByEmail(emailValue, type).isEmpty() ? UserType.BUSINESS : type;
-    findByEmail(emailValue, account).filter(u -> !"DISABLED".equals(u.status())).ifPresent(u -> {
+  public void forgotPassword(String emailValue) {
+    findAnyByEmail(emailValue).filter(u -> !"DISABLED".equals(u.status())).ifPresent(u -> {
       String token = Crypto.randomToken(32);
       jdbc.sql("INSERT INTO user_tokens (id, user_id, kind, token_hash, expires_at) VALUES (:id, :u, 'PASSWORD_RESET', :h, :exp)")
           .param("id", Ids.next()).param("u", u.id()).param("h", Crypto.sha256(token))
           .param("exp", java.sql.Timestamp.from(Instant.now().plus(RESET_LINK_LIFETIME))).update();
       email.queue(u.email(), "AzTrip: parolun bərpası",
-          "Salam,\n\nParolu yeniləmək üçün keçidə daxil olun:\n" + baseUrl(account) + "/auth/reset-password?token=" + token
+          "Salam,\n\nParolu yeniləmək üçün keçidə daxil olun:\n" + baseUrl(u.type()) + "/auth/reset-password?token=" + token
               + "\n\nKeçid " + RESET_LINK_LIFETIME.toMinutes() + " dəqiqə etibarlıdır və yalnız bir dəfə istifadə oluna bilər. Bu sorğunu siz etməmisinizsə, məktuba məhəl qoymayın.");
       audit.log("auth.password_reset_requested", "USER", u.id(), null, null);
     });

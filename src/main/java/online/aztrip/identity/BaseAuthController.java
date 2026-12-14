@@ -44,7 +44,7 @@ public abstract class BaseAuthController {
   @PostMapping("/forgot-password")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public Map<String, String> forgot(@Valid @RequestBody ForgotPasswordRequest r) {
-    auth.forgotPassword(type(), r.email());
+    auth.forgotPassword(r.email());
     return Map.of("status", "accepted");
   }
 
@@ -52,7 +52,7 @@ public abstract class BaseAuthController {
   @PostMapping("/verification-email")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public Map<String, String> verificationEmail(@Valid @RequestBody ForgotPasswordRequest r) {
-    auth.resendVerificationTo(type(), r.email());
+    auth.resendVerificationTo(r.email());
     return Map.of("status", "accepted");
   }
 

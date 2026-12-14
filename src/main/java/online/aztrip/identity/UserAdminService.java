@@ -125,7 +125,7 @@ public class UserAdminService {
   public void sendPasswordReset(UUID id) {
     Target t = target(id);
     if ("DISABLED".equals(t.status())) throw ApiException.conflict("ACCOUNT_DISABLED", "Bloklanmış hesaba keçid göndərilmir");
-    auth.forgotPassword(t.type(), t.email());
+    auth.forgotPassword(t.email());
     audit.log("user.password_reset_sent", "USER", id, null, null);
   }
 
