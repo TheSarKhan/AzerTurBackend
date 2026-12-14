@@ -73,33 +73,24 @@ public class AuthService {
         .param("e", Text.email(email)).param("t", type.name()).query(AuthService::mapUser).optional();
   }
 
+  /** An address belongs to one account of one kind, so this finds at most one. */
+  private Optional<UserRow> findAnyByEmail(String email) {
+    return jdbc.sql("SELECT * FROM users WHERE lower(email) = :e").param("e", Text.email(email)).query(AuthService::mapUser).optional();
+  }
+
   private UserRow requireUser(UUID id) {
     return jdbc.sql("SELECT * FROM users WHERE id = :id").param("id", id).query(AuthService::mapUser).optional()
         .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "İstifadəçi tapılmadı"));
   }
 
-  /** The marketplace has one sign-in window: a company account is recognised by its password and handed over to the company panel. */
+  /** The marketplace has one sign-in window: a company account is handed over to the company panel. */
   @Transactional(noRollbackFor = ApiException.class)
   public SignInResponse signInAny(LoginRequest r, ClientInfo client) {
-    Optional<UserRow> customer = findByEmail(r.email(), UserType.CUSTOMER);
-    Optional<UserRow> business = findByEmail(r.email(), UserType.BUSINESS).filter(u -> u.passwordHash() != null);
-    if (business.isEmpty()) return new SignInResponse(login(UserType.CUSTOMER, r, client), null);
-    if (customer.isPresent()) {
-      // with both accounts the company one wins when its password fits: a customer account is easily made by accident in the same window
-      boolean fits = passwordMatches(business.get(), r.password());
-      if (!fits || companiesOf(business.get().id()).isEmpty() || awaitsConfirmation(business.get())) {
-        // a wrong password counts against both accounts, otherwise the company one could be guessed without ever locking
-        if (!fits && !passwordMatches(customer.get(), r.password()) && !isLocked(business.get())) registerFailure(business.get());
-        return new SignInResponse(login(UserType.CUSTOMER, r, client), null);
-      }
-    }
-    AuthResponse company = login(UserType.BUSINESS, r, client);
-    logout(company.refreshToken()); // the session starts in the company panel, not here
-    return new SignInResponse(null, createHandoff(company.me().user().id(), company.me().company().id()));
-  }
-
-  private boolean passwordMatches(UserRow u, String password) {
-    return u.passwordHash() != null && encoder.matches(password, u.passwordHash());
+    boolean company = findAnyByEmail(r.email()).map(u -> u.type() == UserType.BUSINESS && u.passwordHash() != null).orElse(false);
+    if (!company) return new SignInResponse(login(UserType.CUSTOMER, r, client), null);
+    AuthResponse session = login(UserType.BUSINESS, r, client);
+    logout(session.refreshToken()); // the session starts in the company panel, not here
+    return new SignInResponse(null, createHandoff(session.me().user().id(), session.me().company().id()));
   }
 
   private static boolean isLocked(UserRow u) {
@@ -129,34 +120,51 @@ public class AuthService {
     return issue(u, company.id(), company.memberId(), Ids.next(), client);
   }
 
-  /** Signs a customer in with an already verified Google identity, creating the account on the first visit. */
+  /**
+   * Signs in with an already verified Google identity. A company person goes on to the company panel, somebody new becomes a
+   * customer, and the admin panel is not reachable this way.
+   */
   @Transactional
-  public AuthResponse signInWithGoogle(GoogleTokenVerifier.GoogleIdentity g, ClientInfo client) {
-    Optional<UserRow> found = jdbc.sql("SELECT * FROM users WHERE google_sub = :s AND user_type = 'CUSTOMER'")
-        .param("s", g.subject()).query(AuthService::mapUser).optional();
-    if (found.isEmpty()) {
-      found = findByEmail(g.email(), UserType.CUSTOMER);
-      if (found.isPresent()) {
-        if (!g.authoritative())
-          throw ApiException.conflict("PASSWORD_REQUIRED", "Bu e-poçtla hesab var, parolla daxil olun");
-        // Nobody ever proved they own this address, so a password set earlier may be a stranger's: drop it and its sessions.
-        if (found.get().emailVerifiedAt() == null) {
-          jdbc.sql("UPDATE users SET password_hash = NULL WHERE id = :id").param("id", found.get().id()).update();
-          logoutAll(found.get().id());
-        }
-        linkGoogle(found.get().id(), g.subject());
-      }
+  public SignInResponse signInWithGoogle(GoogleTokenVerifier.GoogleIdentity g, ClientInfo client) {
+    Optional<UserRow> found = jdbc.sql("SELECT * FROM users WHERE google_sub = :s").param("s", g.subject()).query(AuthService::mapUser).optional();
+    boolean linked = found.isPresent();
+    if (!linked) {
+      found = findAnyByEmail(g.email());
+      if (found.isPresent() && !g.authoritative())
+        throw ApiException.conflict("PASSWORD_REQUIRED", "Bu e-poçtla hesab var, parolla daxil olun");
     }
-    UUID id;
-    if (found.isPresent()) {
-      if ("DISABLED".equals(found.get().status())) throw ApiException.unauthorized("ACCOUNT_DISABLED", "Hesab deaktiv edilib");
-      id = found.get().id();
-    } else {
+    if (found.isEmpty()) {
       String name = g.name() == null ? "" : g.name().trim();
-      id = createUser(g.email(), name.length() > 160 ? name.substring(0, 160) : name, null, null, UserType.CUSTOMER, "ACTIVE");
+      UUID id = createUser(g.email(), name.length() > 160 ? name.substring(0, 160) : name, null, null, UserType.CUSTOMER, "ACTIVE");
       linkGoogle(id, g.subject());
       audit.log("auth.register", "USER", id, null, "CUSTOMER");
+      return new SignInResponse(googleSession(id, client), null);
     }
+    UserRow u = found.get();
+    if (u.type() == UserType.ADMIN)
+      throw ApiException.conflict("ADMIN_ACCOUNT", "Bu e-poçt admin hesabına aiddir. Admin panelindən parolla daxil olun");
+    if ("DISABLED".equals(u.status())) throw ApiException.unauthorized("ACCOUNT_DISABLED", "Hesab deaktiv edilib");
+    List<CompanyInfo> companies = List.of();
+    if (u.type() == UserType.BUSINESS) {
+      if (u.mfaEnabled()) throw ApiException.conflict("PASSWORD_REQUIRED", "Bu hesabda iki mərhələli doğrulama var, parolla daxil olun");
+      companies = companiesOf(u.id());
+      if (companies.isEmpty()) throw ApiException.forbidden("NO_COMPANY", "Bu hesab heç bir şirkətə bağlı deyil. Dəvət aldınızsa, məktubdakı keçidlə aktivləşdirin");
+    }
+    if (!linked) {
+      // Nobody ever proved they own this address, so a password set earlier may be a stranger's: drop it and its sessions.
+      if (awaitsConfirmation(u)) {
+        jdbc.sql("UPDATE users SET password_hash = NULL WHERE id = :id").param("id", u.id()).update();
+        logoutAll(u.id());
+      }
+      linkGoogle(u.id(), g.subject());
+    }
+    if (u.type() == UserType.CUSTOMER) return new SignInResponse(googleSession(u.id(), client), null);
+    jdbc.sql("UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = now() WHERE id = :id").param("id", u.id()).update();
+    audit.log("auth.login", "USER", u.id(), companies.get(0).id(), "GOOGLE");
+    return new SignInResponse(null, createHandoff(u.id(), companies.get(0).id()));
+  }
+
+  private AuthResponse googleSession(UUID id, ClientInfo client) {
     jdbc.sql("UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = now() WHERE id = :id").param("id", id).update();
     audit.log("auth.login", "USER", id, null, "GOOGLE");
     return issue(requireUser(id), null, null, Ids.next(), client);
@@ -177,9 +185,9 @@ public class AuthService {
   /** Adds Google sign-in to the account the customer is already in. */
   @Transactional
   public MeResponse connectGoogle(UUID userId, GoogleTokenVerifier.GoogleIdentity g) {
-    boolean taken = jdbc.sql("SELECT EXISTS (SELECT 1 FROM users WHERE google_sub = :s AND user_type = 'CUSTOMER' AND id <> :u)")
-        .param("s", g.subject()).param("u", userId).query(Boolean.class).single();
-    if (taken) throw ApiException.conflict("GOOGLE_TAKEN", "Bu Google hesabı başqa hesaba bağlıdır");
+    boolean taken = jdbc.sql("SELECT EXISTS (SELECT 1 FROM users WHERE (google_sub = :s OR lower(email) = :e) AND id <> :u)")
+        .param("s", g.subject()).param("e", Text.email(g.email())).param("u", userId).query(Boolean.class).single();
+    if (taken) throw ApiException.conflict("GOOGLE_TAKEN", "Bu Google hesabı başqa hesaba aiddir");
     jdbc.sql("UPDATE users SET google_sub = :s, updated_at = now() WHERE id = :id").param("s", g.subject()).param("id", userId).update();
     audit.log("auth.google_connected", "USER", userId, null, null);
     return me(userId, null);
@@ -207,8 +215,9 @@ public class AuthService {
   @Transactional
   public UUID createUser(String emailValue, String fullName, String phone, String password, UserType type, String status) {
     String e = Text.email(emailValue);
-    if (findByEmail(e, type).isPresent())
-      throw ApiException.conflict("EMAIL_TAKEN", "Bu e-poçt ünvanı artıq qeydiyyatdadır");
+    Optional<UserRow> existing = findAnyByEmail(e);
+    if (existing.isPresent())
+      throw ApiException.conflict("EMAIL_TAKEN", "Bu e-poçt ünvanı ilə artıq " + kind(existing.get().type()) + " hesabı var");
     if (password != null) validatePassword(password);
     UUID id = Ids.next();
     jdbc.sql(
@@ -233,12 +242,12 @@ public class AuthService {
     String name = r.fullName() == null ? "" : r.fullName().trim();
     validateName(name);
     validatePassword(r.password());
-    Optional<UserRow> found = findByEmail(r.email(), UserType.CUSTOMER);
+    Optional<UserRow> found = findAnyByEmail(r.email());
     if (found.isEmpty()) {
       UUID id = createUser(r.email(), name, r.phone(), r.password(), UserType.CUSTOMER, "ACTIVE");
       sendVerification(id, UserType.CUSTOMER, Text.email(r.email()));
       audit.log("auth.register", "USER", id, null, "CUSTOMER");
-    } else if (neverUsed(found.get().id())) {
+    } else if (found.get().type() == UserType.CUSTOMER && neverUsed(found.get().id())) {
       // signed up before and never confirmed: the newest attempt counts and the older links stop working
       jdbc.sql("UPDATE users SET password_hash = :h, password_changed_at = now(), failed_login_attempts = 0, locked_until = NULL WHERE id = :id")
           .param("h", encoder.encode(r.password())).param("id", found.get().id()).update();
@@ -255,18 +264,28 @@ public class AuthService {
 
   /** Someone filled in a public form with an address that already has an account: only its owner is told. */
   @Transactional
-  public void notifyExisting(UserType type, String emailValue, String password) {
+  public void notifyExisting(UserType wanted, String emailValue, String password) {
     encoder.encode(password); // takes as long as creating an account would
-    findByEmail(emailValue, type).ifPresent(u -> {
-      if (u.emailVerifiedAt() == null) sendVerification(u.id(), type, u.email());
+    findAnyByEmail(emailValue).ifPresent(u -> {
+      boolean same = u.type() == wanted;
+      if (same && u.emailVerifiedAt() == null) sendVerification(u.id(), u.type(), u.email());
       email.queue(u.email(), "AzTrip: bu e-poçtla hesabınız artıq var",
-          "Salam,\n\nBu e-poçt ünvanı ilə yenidən qeydiyyatdan keçməyə cəhd edildi, amma hesabınız artıq var.\nParolu unutmusunuzsa, buradan yeniləyin:\n"
-              + baseUrl(type) + "/forgot-password\n\nBu sorğunu siz etməmisinizsə, məktuba məhəl qoymayın.");
+          "Salam,\n\nBu e-poçt ünvanı ilə yenidən qeydiyyatdan keçməyə cəhd edildi, amma onunla artıq " + kind(u.type()) + " hesabı var."
+              + (same ? "" : " Bir e-poçtla yalnız bir növ hesab ola bilər, " + kind(wanted) + " hesabı üçün başqa e-poçt yazın.")
+              + "\nParolu unutmusunuzsa, buradan yeniləyin:\n" + baseUrl(u.type()) + "/forgot-password\n\nBu sorğunu siz etməmisinizsə, məktuba məhəl qoymayın.");
     });
   }
 
-  public boolean isTaken(String emailValue, UserType type) {
-    return findByEmail(emailValue, type).isPresent();
+  private static String kind(UserType type) {
+    return switch (type) {
+      case CUSTOMER -> "müştəri";
+      case BUSINESS -> "şirkət";
+      case ADMIN -> "admin";
+    };
+  }
+
+  public boolean isTaken(String emailValue) {
+    return findAnyByEmail(emailValue).isPresent();
   }
 
   /** Sends the confirmation letter again. Silent about whether there is such an account. */

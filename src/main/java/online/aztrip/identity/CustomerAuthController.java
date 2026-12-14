@@ -64,9 +64,11 @@ public class CustomerAuthController extends BaseAuthController {
   }
 
   @PostMapping("/google")
-  public AuthResponse google(@Valid @RequestBody GoogleLoginRequest r, HttpServletRequest req) {
+  public SignInResponse google(@Valid @RequestBody GoogleLoginRequest r, HttpServletRequest req) {
     var identity = google.verify(r.credential());
-    return withGooglePicture(auth.signInWithGoogle(identity, ClientInfo.from(req)), identity.picture());
+    var signedIn = auth.signInWithGoogle(identity, ClientInfo.from(req));
+    if (signedIn.session() == null) return signedIn;
+    return new SignInResponse(withGooglePicture(signedIn.session(), identity.picture()), null);
   }
 
   @PostMapping("/google/link")

@@ -29,31 +29,12 @@ class SignInIT extends MarketIT {
   }
 
   @Test
-  void theSameAddressWithTwoAccountsIsToldApartByThePassword() {
-    Company c = approvedCompany("İki Hesab Tur", "unused");
-    registerCustomer(c.email(), "Customer123", "Həm Müştəri");
-
-    var customer = post("/api/v1/auth/login/any", null, m("email", c.email(), "password", "Customer123"));
-    assertThat(customer.status()).isEqualTo(200);
-    assertThat((String) customer.get("$.session.me.user.email")).isEqualTo(c.email());
-    assertThat((Object) customer.get("$.handoff")).isNull();
-
-    var company = post("/api/v1/auth/login/any", null, m("email", c.email(), "password", "Secret123"));
-    assertThat(company.status()).isEqualTo(200);
-    assertThat((String) company.get("$.handoff")).isNotBlank();
-
-    // a guess that fits neither counts against both, so the company account cannot be guessed behind the customer one
-    assertThat(post("/api/v1/auth/login/any", null, m("email", c.email(), "password", "Wrong1234")).status()).isEqualTo(401);
-    assertThat(jdbc.sql("SELECT min(failed_login_attempts) FROM users WHERE email = :e").param("e", c.email()).query(Integer.class).single()).isEqualTo(1);
-  }
-
-  @Test
-  void theCompanyAccountWinsWhenBothHaveTheSamePassword() {
-    Company c = approvedCompany("Eyni Parol Tur", "unused");
-    registerCustomer(c.email(), "Secret123", "Təsadüfi Hesab");
-
-    var signedIn = post("/api/v1/auth/login/any", null, m("email", c.email(), "password", "Secret123"));
-    assertThat(signedIn.status()).isEqualTo(200);
-    assertThat((String) signedIn.get("$.handoff")).isNotBlank();
+  void oneAddressHasOneAccountSoAWrongPasswordCountsAgainstTheCompanyOne() {
+    Company c = approvedCompany("Bir Hesab Tur", "unused");
+    assertThat(post("/api/v1/auth/register", null, m("email", c.email(), "password", "Customer123")).status()).isEqualTo(202);
+    assertThat(post("/api/v1/auth/login/any", null, m("email", c.email(), "password", "Customer123")).status()).isEqualTo(401);
+    assertThat(jdbc.sql("SELECT count(*) FROM users WHERE email = :e").param("e", c.email()).query(Long.class).single()).isEqualTo(1);
+    assertThat(jdbc.sql("SELECT failed_login_attempts FROM users WHERE email = :e").param("e", c.email()).query(Integer.class).single()).isEqualTo(1);
+    assertThat((String) post("/api/v1/auth/login/any", null, m("email", c.email(), "password", "Secret123")).get("$.handoff")).isNotBlank();
   }
 }

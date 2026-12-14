@@ -66,7 +66,7 @@ public class CompanyService {
     requireCategories(r.categoryIds());
     if (jdbc.sql("SELECT EXISTS (SELECT 1 FROM companies WHERE voen = :v AND status NOT IN ('REJECTED','DEACTIVATED'))").param("v", r.voen()).query(Boolean.class).single())
       throw ApiException.conflict("VOEN_TAKEN", "Bu VÖEN ilə şirkət artıq qeydiyyatdadır");
-    if (auth.isTaken(r.email(), UserType.BUSINESS)) {
+    if (auth.isTaken(r.email())) {
       auth.notifyExisting(UserType.BUSINESS, r.email(), r.password());
       return;
     }

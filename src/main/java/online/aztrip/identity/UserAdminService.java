@@ -84,8 +84,8 @@ public class UserAdminService {
     String address = Text.email(r.email());
     boolean newEmail = !address.equalsIgnoreCase(t.email());
     if (newEmail) {
-      boolean taken = jdbc.sql("SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = :e AND user_type = :t AND id <> :id)")
-          .param("e", address).param("t", t.type().name()).param("id", id).query(Boolean.class).single();
+      boolean taken = jdbc.sql("SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = :e AND id <> :id)")
+          .param("e", address).param("id", id).query(Boolean.class).single();
       if (taken) throw ApiException.conflict("EMAIL_TAKEN", "Bu e-poçt ünvanı artıq qeydiyyatdadır");
     }
     jdbc.sql("UPDATE users SET full_name = :n, email = :e, phone = :p, updated_at = now() WHERE id = :id")
