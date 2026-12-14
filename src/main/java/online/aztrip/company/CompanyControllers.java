@@ -28,10 +28,13 @@ public class CompanyControllers {
   public static class PublicCompanies {
     private final CompanyService service;
     private final CompanyQueryService queries;
+    private final online.aztrip.common.AppProperties props;
 
     @PostMapping("/partners/register")
     @ResponseStatus(HttpStatus.CREATED)
     public AuthResponse register(@Valid @RequestBody PartnerRegistrationRequest r, HttpServletRequest req) {
+      // it hands out a session and says whether an address is taken, so it stays closed unless switched on
+      if (!props.getDev().isPartnerSignup()) throw online.aztrip.common.ApiException.notFound("NOT_FOUND", "Səhifə tapılmadı");
       return service.register(r, ClientInfo.from(req));
     }
 

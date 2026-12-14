@@ -20,6 +20,10 @@ class PartnerApplicationIT extends MarketIT {
     assertThat(applied.body()).doesNotContain("accessToken");
     assertThat((String) applied.get("$.status")).isEqualTo("PENDING_REVIEW");
 
+    // the password from the public form opens nothing until the address is confirmed
+    assertThat(post("/api/v1/business/auth/login", null, m("email", email, "password", "Secret123")).status()).isEqualTo(401);
+    confirmEmail(email);
+
     var waiting = post("/api/v1/business/auth/login", null, m("email", email, "password", "Secret123"));
     assertThat(waiting.status()).isEqualTo(200);
     assertThat((String) waiting.get("$.me.company.status")).isEqualTo("PENDING_REVIEW");

@@ -52,11 +52,6 @@ public class CustomerAuthController extends BaseAuthController {
     return UserType.CUSTOMER;
   }
 
-  @PostMapping("/check-email")
-  public Map<String, Boolean> checkEmail(@Valid @RequestBody CheckEmailRequest r) {
-    return auth.checkEmail(r.email());
-  }
-
   /** The one sign-in window: customers get a session, company users a code for the company panel. */
   @PostMapping("/login/any")
   public SignInResponse loginAny(@Valid @RequestBody LoginRequest r, HttpServletRequest req) {
@@ -99,8 +94,9 @@ public class CustomerAuthController extends BaseAuthController {
   }
 
   @PostMapping("/register")
-  @ResponseStatus(HttpStatus.CREATED)
-  public AuthResponse register(@Valid @RequestBody RegisterRequest r, HttpServletRequest req) {
-    return auth.registerCustomer(r, ClientInfo.from(req));
+  @ResponseStatus(HttpStatus.ACCEPTED)
+  public Map<String, String> register(@Valid @RequestBody RegisterRequest r) {
+    auth.registerCustomer(r);
+    return Map.of("status", "accepted");
   }
 }

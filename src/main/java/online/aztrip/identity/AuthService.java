@@ -26,6 +26,7 @@ import online.aztrip.notification.EmailService;
 import online.aztrip.security.JwtService;
 import online.aztrip.security.PrincipalLoader;
 import online.aztrip.security.PrincipalSnapshot;
+import online.aztrip.security.RateLimiter;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -43,6 +44,7 @@ public class AuthService {
   private final AuditService audit;
   private final MfaService mfa;
   private final Crypto crypto;
+  private final RateLimiter limiter;
 
   /** Valid bcrypt hash of a random value, compared when the account does not exist to keep timing uniform. */
   private String dummyHash;
@@ -76,14 +78,6 @@ public class AuthService {
         .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "İstifadəçi tapılmadı"));
   }
 
-  /** Lets the sign-in window ask for a password, offer to create one, or point to the Google button. */
-  public Map<String, Boolean> checkEmail(String email) {
-    Optional<UserRow> customer = findByEmail(email, UserType.CUSTOMER);
-    // an invited company user has no password yet and finishes through the invitation link instead
-    boolean company = findByEmail(email, UserType.BUSINESS).map(u -> u.passwordHash() != null).orElse(false);
-    return Map.of("exists", customer.isPresent() || company, "hasPassword", company || customer.map(u -> u.passwordHash() != null).orElse(false));
-  }
-
   /** The marketplace has one sign-in window: a company account is recognised by its password and handed over to the company panel. */
   @Transactional(noRollbackFor = ApiException.class)
   public SignInResponse signInAny(LoginRequest r, ClientInfo client) {
@@ -93,7 +87,7 @@ public class AuthService {
     if (customer.isPresent()) {
       // with both accounts the company one wins when its password fits: a customer account is easily made by accident in the same window
       boolean fits = passwordMatches(business.get(), r.password());
-      if (!fits || companiesOf(business.get().id()).isEmpty()) {
+      if (!fits || companiesOf(business.get().id()).isEmpty() || awaitsConfirmation(business.get())) {
         // a wrong password counts against both accounts, otherwise the company one could be guessed without ever locking
         if (!fits && !passwordMatches(customer.get(), r.password()) && !isLocked(business.get())) registerFailure(business.get());
         return new SignInResponse(login(UserType.CUSTOMER, r, client), null);
@@ -175,7 +169,7 @@ public class AuthService {
 
   private static final java.util.regex.Pattern PERSON_NAME = java.util.regex.Pattern.compile("[\\p{L}\\p{M}][\\p{L}\\p{M} .'’\\-]*");
 
-  static void validateName(String name) {
+  public static void validateName(String name) {
     if (name != null && !name.isBlank() && !PERSON_NAME.matcher(name.trim()).matches())
       throw ApiException.invalid("fullName", "INVALID_NAME", "Ad yalnız hərflərdən ibarət olmalıdır");
   }
@@ -200,7 +194,7 @@ public class AuthService {
     return me(userId, null);
   }
 
-  static void validatePassword(String password) {
+  public static void validatePassword(String password) {
     boolean letter = password.chars().anyMatch(Character::isLetter);
     boolean digit = password.chars().anyMatch(Character::isDigit);
     if (password.length() < 8 || !letter || !digit)
@@ -229,17 +223,75 @@ public class AuthService {
     return id;
   }
 
+  /**
+   * The answer is the same whether or not the address is taken, so it cannot be used to find out who has an account. Nobody is
+   * signed in: the account starts working once the link in the letter is opened.
+   */
   @Transactional
-  public AuthResponse registerCustomer(RegisterRequest r, ClientInfo client) {
+  public void registerCustomer(RegisterRequest r) {
     // sign-up asks only for e-mail and password; the name is filled in later on the profile
-    String name = r.fullName() == null ? "" : r.fullName();
-    UUID id = createUser(r.email(), name, r.phone(), r.password(), UserType.CUSTOMER, "ACTIVE");
-    sendVerification(id, UserType.CUSTOMER, Text.email(r.email()));
-    audit.log("auth.register", "USER", id, null, "CUSTOMER");
-    return issue(requireUser(id), null, null, Ids.next(), client);
+    String name = r.fullName() == null ? "" : r.fullName().trim();
+    validateName(name);
+    validatePassword(r.password());
+    Optional<UserRow> found = findByEmail(r.email(), UserType.CUSTOMER);
+    if (found.isEmpty()) {
+      UUID id = createUser(r.email(), name, r.phone(), r.password(), UserType.CUSTOMER, "ACTIVE");
+      sendVerification(id, UserType.CUSTOMER, Text.email(r.email()));
+      audit.log("auth.register", "USER", id, null, "CUSTOMER");
+    } else if (neverUsed(found.get().id())) {
+      // signed up before and never confirmed: the newest attempt counts and the older links stop working
+      jdbc.sql("UPDATE users SET password_hash = :h, password_changed_at = now(), failed_login_attempts = 0, locked_until = NULL WHERE id = :id")
+          .param("h", encoder.encode(r.password())).param("id", found.get().id()).update();
+      sendVerification(found.get().id(), UserType.CUSTOMER, found.get().email());
+    } else {
+      notifyExisting(UserType.CUSTOMER, r.email(), r.password());
+    }
   }
 
+  private boolean neverUsed(UUID userId) {
+    return jdbc.sql("SELECT email_verified_at IS NULL AND last_login_at IS NULL AND google_sub IS NULL AND status <> 'DISABLED' FROM users WHERE id = :id")
+        .param("id", userId).query(Boolean.class).single();
+  }
+
+  /** Someone filled in a public form with an address that already has an account: only its owner is told. */
   @Transactional
+  public void notifyExisting(UserType type, String emailValue, String password) {
+    encoder.encode(password); // takes as long as creating an account would
+    findByEmail(emailValue, type).ifPresent(u -> {
+      if (u.emailVerifiedAt() == null) sendVerification(u.id(), type, u.email());
+      email.queue(u.email(), "AzTrip: bu e-poçtla hesabınız artıq var",
+          "Salam,\n\nBu e-poçt ünvanı ilə yenidən qeydiyyatdan keçməyə cəhd edildi, amma hesabınız artıq var.\nParolu unutmusunuzsa, buradan yeniləyin:\n"
+              + baseUrl(type) + "/forgot-password\n\nBu sorğunu siz etməmisinizsə, məktuba məhəl qoymayın.");
+    });
+  }
+
+  public boolean isTaken(String emailValue, UserType type) {
+    return findByEmail(emailValue, type).isPresent();
+  }
+
+  /** Sends the confirmation letter again. Silent about whether there is such an account. */
+  @Transactional
+  public void resendVerificationTo(UserType type, String emailValue) {
+    findByEmail(emailValue, type).filter(u -> u.emailVerifiedAt() == null && !"DISABLED".equals(u.status()) && u.passwordHash() != null)
+        .ifPresent(u -> sendVerification(u.id(), type, u.email()));
+  }
+
+  /** Booking and travel requests are only open to a confirmed address. */
+  public void requireVerifiedEmail(UUID userId) {
+    if (requireUser(userId).emailVerifiedAt() == null)
+      throw ApiException.forbidden("EMAIL_NOT_VERIFIED", "Davam etmək üçün e-poçtunuzu təsdiqləyin");
+  }
+
+  /**
+   * A password typed into a public form does not open the account until the address is confirmed. A company the admins have
+   * already approved has been checked by a person, so its people are let in.
+   */
+  private boolean awaitsConfirmation(UserRow u) {
+    if (u.type() == UserType.ADMIN || u.emailVerifiedAt() != null) return false;
+    return u.type() == UserType.CUSTOMER
+        || companiesOf(u.id()).stream().noneMatch(c -> "APPROVED".equals(c.status()) || "SUSPENDED".equals(c.status()));
+  }
+
   public void sendVerification(UUID userId, UserType type, String to) {
     String token = Crypto.randomToken(32);
     jdbc.sql("UPDATE user_tokens SET used_at = now() WHERE user_id = :u AND kind = 'EMAIL_VERIFY' AND used_at IS NULL").param("u", userId).update();
@@ -282,14 +334,16 @@ public class AuthService {
     Optional<UserRow> found = findByEmail(r.email(), type);
     if (found.isEmpty()) {
       encoder.matches(r.password(), dummyHash);
-      throw ApiException.unauthorized("INVALID_CREDENTIALS", "E-poçt və ya parol yanlışdır");
+      lockUnknown(type, r.email());
+      throw badCredentials();
     }
     UserRow u = found.get();
     if (u.lockedUntil() != null && u.lockedUntil().isAfter(Instant.now()))
-      throw ApiException.unauthorized("ACCOUNT_LOCKED", "Hesab müvəqqəti bloklanıb, bir az sonra yenidən cəhd edin");
-    if (u.passwordHash() == null || !encoder.matches(r.password(), u.passwordHash())) {
+      throw locked();
+    // an unconfirmed account answers like a wrong password, otherwise sign-up followed by sign-in would tell whether the address was taken
+    if (u.passwordHash() == null || !encoder.matches(r.password(), u.passwordHash()) || awaitsConfirmation(u)) {
       registerFailure(u);
-      throw ApiException.unauthorized("INVALID_CREDENTIALS", "E-poçt və ya parol yanlışdır");
+      throw badCredentials();
     }
     if ("DISABLED".equals(u.status())) throw ApiException.unauthorized("ACCOUNT_DISABLED", "Hesab deaktiv edilib");
     if (u.mfaEnabled()) {
@@ -318,6 +372,24 @@ public class AuthService {
     };
     audit.log("auth.login", "USER", u.id(), response.me().company() == null ? null : response.me().company().id(), type.name());
     return response;
+  }
+
+  private static ApiException badCredentials() {
+    return ApiException.unauthorized("INVALID_CREDENTIALS", "E-poçt və ya parol yanlışdır. Yeni qeydiyyatdan keçmisinizsə, əvvəlcə e-poçtunuzu təsdiqləyin");
+  }
+
+  private static ApiException locked() {
+    return ApiException.unauthorized("ACCOUNT_LOCKED", "Hesab müvəqqəti bloklanıb, bir az sonra yenidən cəhd edin");
+  }
+
+  /** An address without an account "locks" after as many tries as a real one, so the lock does not give accounts away. */
+  private void lockUnknown(UserType type, String emailValue) {
+    try {
+      limiter.check("ghost:" + type + ":" + Crypto.sha256(Text.email(emailValue)), props.getSecurity().getMaxFailedLogins(),
+          Duration.ofMinutes(props.getSecurity().getLockoutMinutes()));
+    } catch (ApiException e) {
+      throw locked();
+    }
   }
 
   private void registerFailure(UserRow u) {

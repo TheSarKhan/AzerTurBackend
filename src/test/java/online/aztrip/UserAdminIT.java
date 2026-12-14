@@ -15,6 +15,7 @@ class UserAdminIT extends MarketIT {
   private String register(String email, String password) {
     var r = post("/api/v1/auth/register", null, m("email", email, "password", password, "fullName", "Test Müştəri", "phone", "0501234567"));
     assertThat(r.status()).as(r.body()).isLessThan(300);
+    confirmEmail(email);
     return jdbc.sql("SELECT id::text FROM users WHERE email = :e AND user_type = 'CUSTOMER'").param("e", email).query(String.class).single();
   }
 
@@ -44,6 +45,9 @@ class UserAdminIT extends MarketIT {
     var updated = put("/api/v1/admin/users/" + id, admin, m("fullName", "Yeni Ad", "email", moved, "phone", "0557654321"));
     assertThat(updated.status()).as(updated.body()).isEqualTo(200);
     assertThat((Boolean) updated.get("$.emailVerified")).isFalse();
+    // the new address has to be confirmed by the link that was sent to it
+    assertThat(signIn(moved, "YeniParol456")).isEqualTo(401);
+    confirmEmail(moved);
     assertThat(signIn(moved, "YeniParol456")).isEqualTo(200);
 
     assertThat(delete("/api/v1/admin/users/" + id, admin).status()).isEqualTo(204);

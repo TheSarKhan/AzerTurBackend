@@ -19,7 +19,6 @@ public final class AuthDtos {
       @Size(max = 160) String fullName,
       @Size(max = 32) String phone) {}
 
-  public record CheckEmailRequest(@NotBlank @Email @Size(max = 254) String email) {}
 
   public record GoogleLoginRequest(@NotBlank @Size(max = 4096) String credential) {}
 

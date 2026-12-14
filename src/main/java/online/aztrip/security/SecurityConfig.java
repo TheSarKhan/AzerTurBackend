@@ -26,7 +26,7 @@ public class SecurityConfig {
   private final AppProperties props;
 
   private static final String[] OPEN_AUTH = {
-    "login", "refresh", "register", "verify-email", "forgot-password", "reset-password", "accept-invite"
+    "login", "refresh", "register", "verify-email", "forgot-password", "reset-password", "accept-invite", "verification-email"
   };
 
   @Bean
@@ -57,7 +57,7 @@ public class SecurityConfig {
               a.requestMatchers("/api/v1/public/**").permitAll();
               for (String prefix : List.of("/api/v1/auth/", "/api/v1/business/auth/", "/api/v1/admin/auth/"))
                 for (String leaf : OPEN_AUTH) a.requestMatchers(HttpMethod.POST, prefix + leaf).permitAll();
-              a.requestMatchers(HttpMethod.POST, "/api/v1/auth/check-email", "/api/v1/auth/google", "/api/v1/auth/login/any", "/api/v1/business/auth/handoff").permitAll();
+              a.requestMatchers(HttpMethod.POST, "/api/v1/auth/google", "/api/v1/auth/login/any", "/api/v1/business/auth/handoff").permitAll();
               a.requestMatchers(HttpMethod.GET, "/api/v1/auth/google").permitAll();
               a.requestMatchers("/api/v1/me/**", "/api/v1/auth/**").hasRole("CUSTOMER");
               a.requestMatchers("/api/v1/business/**").hasRole("BUSINESS");

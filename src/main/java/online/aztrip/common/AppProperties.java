@@ -50,6 +50,8 @@ public class AppProperties {
   public static class Dev {
     private boolean autoApprove = false;
     private boolean seedSampleData = false;
+    /** The old self-service company sign-up (the panel is opened at once). The site sends applications instead. */
+    private boolean partnerSignup = false;
   }
 
   @Getter @Setter

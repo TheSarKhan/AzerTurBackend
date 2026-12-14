@@ -1,4 +1,6 @@
 app:
+  dev:
+    partner-signup: true
   rate-limit:
     enabled: false
   security:

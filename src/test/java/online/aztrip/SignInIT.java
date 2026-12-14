@@ -11,10 +11,6 @@ class SignInIT extends MarketIT {
   @Test
   void aCompanyUserSignsInOnTheMarketplaceAndLandsInTheCompanyPanel() {
     Company c = approvedCompany("Vahid Giriş Tur", "unused");
-    var known = post("/api/v1/auth/check-email", null, m("email", c.email()));
-    assertThat((Boolean) known.get("$.exists")).isTrue();
-    assertThat((Boolean) known.get("$.hasPassword")).isTrue();
-
     var wrong = post("/api/v1/auth/login/any", null, m("email", c.email(), "password", "Wrong1234"));
     assertThat(wrong.status()).isEqualTo(401);
 
@@ -35,7 +31,7 @@ class SignInIT extends MarketIT {
   @Test
   void theSameAddressWithTwoAccountsIsToldApartByThePassword() {
     Company c = approvedCompany("İki Hesab Tur", "unused");
-    assertThat(post("/api/v1/auth/register", null, m("email", c.email(), "password", "Customer123", "fullName", "Həm Müştəri")).status()).isEqualTo(201);
+    registerCustomer(c.email(), "Customer123", "Həm Müştəri");
 
     var customer = post("/api/v1/auth/login/any", null, m("email", c.email(), "password", "Customer123"));
     assertThat(customer.status()).isEqualTo(200);
@@ -54,7 +50,7 @@ class SignInIT extends MarketIT {
   @Test
   void theCompanyAccountWinsWhenBothHaveTheSamePassword() {
     Company c = approvedCompany("Eyni Parol Tur", "unused");
-    assertThat(post("/api/v1/auth/register", null, m("email", c.email(), "password", "Secret123", "fullName", "Təsadüfi Hesab")).status()).isEqualTo(201);
+    registerCustomer(c.email(), "Secret123", "Təsadüfi Hesab");
 
     var signedIn = post("/api/v1/auth/login/any", null, m("email", c.email(), "password", "Secret123"));
     assertThat(signedIn.status()).isEqualTo(200);

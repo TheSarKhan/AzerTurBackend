@@ -22,11 +22,13 @@ public class TravelRequestControllers {
   @RequiredArgsConstructor
   public static class Public {
     private final TravelRequestService service;
+    private final online.aztrip.identity.AuthService auth;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Created create(@Valid @RequestBody CreateRequest r) {
       UUID user = CurrentUser.userId();
+      auth.requireVerifiedEmail(user);
       return service.create(r, user);
     }
 

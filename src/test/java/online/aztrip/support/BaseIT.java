@@ -81,6 +81,20 @@ public abstract class BaseIT {
     }
   }
 
+  /** Signs a customer up, confirms the address as the link in the letter would, and signs in. */
+  protected Res registerCustomer(String email, String password, String fullName) {
+    Res reg = post("/api/v1/auth/register", null, m("email", email, "password", password, "fullName", fullName));
+    org.assertj.core.api.Assertions.assertThat(reg.status()).as(reg.body()).isEqualTo(202);
+    confirmEmail(email);
+    Res in = post("/api/v1/auth/login", null, m("email", email, "password", password));
+    org.assertj.core.api.Assertions.assertThat(in.status()).as(in.body()).isEqualTo(200);
+    return in;
+  }
+
+  protected void confirmEmail(String email) {
+    jdbc.sql("UPDATE users SET email_verified_at = now() WHERE lower(email) = lower(:e)").param("e", email).update();
+  }
+
   protected Res get(String path, String token) { return call("GET", path, token, null); }
   protected Res post(String path, String token, Object body) { return call("POST", path, token, body); }
   protected Res put(String path, String token, Object body) { return call("PUT", path, token, body); }

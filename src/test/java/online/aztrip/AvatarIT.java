@@ -20,7 +20,7 @@ class AvatarIT extends BaseIT {
 
   @Test
   void customerSetsReplacesAndRemovesTheProfilePhoto() throws Exception {
-    String token = post("/api/v1/auth/register", null, m("email", "photo@example.com", "password", "Secret123")).get("$.accessToken");
+    String token = registerCustomer("photo@example.com", "Secret123", "").get("$.accessToken");
 
     var first = send(token, PNG);
     assertThat(first.status()).isEqualTo(200);
@@ -41,7 +41,7 @@ class AvatarIT extends BaseIT {
 
   @Test
   void onlyImagesFromSignedInCustomers() throws Exception {
-    String token = post("/api/v1/auth/register", null, m("email", "nophoto@example.com", "password", "Secret123")).get("$.accessToken");
+    String token = registerCustomer("nophoto@example.com", "Secret123", "").get("$.accessToken");
     assertThat(send(token, "%PDF-1.7 not a picture".getBytes()).status()).isEqualTo(422);
     assertThat(send(null, PNG).status()).isEqualTo(401);
   }

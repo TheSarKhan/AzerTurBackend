@@ -48,6 +48,14 @@ public abstract class BaseAuthController {
     return Map.of("status", "accepted");
   }
 
+  /** For somebody who cannot sign in yet because the first confirmation letter was lost. */
+  @PostMapping("/verification-email")
+  @ResponseStatus(HttpStatus.ACCEPTED)
+  public Map<String, String> verificationEmail(@Valid @RequestBody ForgotPasswordRequest r) {
+    auth.resendVerificationTo(type(), r.email());
+    return Map.of("status", "accepted");
+  }
+
   @PostMapping("/reset-password")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void reset(@Valid @RequestBody ResetPasswordRequest r) {

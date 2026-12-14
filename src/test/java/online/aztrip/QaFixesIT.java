@@ -42,7 +42,7 @@ class QaFixesIT extends MarketIT {
   @Test
   void fiveWrongPasswordsLockTheAccountAndNamesMustBeNames() {
     String email = "lock-" + System.nanoTime() + "@example.com";
-    var reg = post("/api/v1/auth/register", null, m("email", email, "password", "Secret123"));
+    var reg = registerCustomer(email, "Secret123", "");
     String token = reg.get("$.accessToken");
     var bad = put("/api/v1/auth/details", token, m("fullName", "1234 !!@@"));
     assertThat((String) bad.get("$.code")).as(bad.body()).isEqualTo("INVALID_NAME");

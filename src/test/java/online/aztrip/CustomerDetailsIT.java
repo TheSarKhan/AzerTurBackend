@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 class CustomerDetailsIT extends BaseIT {
   @Test
   void customerFillsAndClearsPersonalDetails() throws Exception {
-    String token = post("/api/v1/auth/register", null, m("email", "details@example.com", "password", "Secret123")).get("$.accessToken");
+    String token = registerCustomer("details@example.com", "Secret123", "").get("$.accessToken");
 
     var start = get("/api/v1/auth/me", token);
     assertThat((Boolean) start.get("$.user.hasPassword")).isTrue();
@@ -35,7 +35,7 @@ class CustomerDetailsIT extends BaseIT {
 
   @Test
   void rejectsImpossibleValuesAndAnonymousCallers() throws Exception {
-    String token = post("/api/v1/auth/register", null, m("email", "bad.details@example.com", "password", "Secret123")).get("$.accessToken");
+    String token = registerCustomer("bad.details@example.com", "Secret123", "").get("$.accessToken");
     assertThat(put("/api/v1/auth/details", token, m("birthDate", "2999-01-01")).status()).isEqualTo(422);
     assertThat(put("/api/v1/auth/details", token, m("birthDate", "1800-01-01")).status()).isEqualTo(422);
     assertThat(put("/api/v1/auth/details", token, m("gender", "OTHER")).status()).isEqualTo(422);

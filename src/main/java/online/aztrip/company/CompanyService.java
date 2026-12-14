@@ -59,6 +59,17 @@ public class CompanyService {
   @Transactional
   public void apply(PartnerRegistrationRequest r) {
     if (blank(r.voen())) throw ApiException.invalid("voen", "VOEN_REQUIRED", "VÖEN tələb olunur");
+    // Everything that can be refused is checked before we look at the address: otherwise a refusal would tell whether it is taken.
+    online.aztrip.identity.AuthService.validateName(r.fullName());
+    online.aztrip.identity.AuthService.validatePassword(r.password());
+    validActivity(r.activityType());
+    requireCategories(r.categoryIds());
+    if (jdbc.sql("SELECT EXISTS (SELECT 1 FROM companies WHERE voen = :v AND status NOT IN ('REJECTED','DEACTIVATED'))").param("v", r.voen()).query(Boolean.class).single())
+      throw ApiException.conflict("VOEN_TAKEN", "Bu VÖEN ilə şirkət artıq qeydiyyatdadır");
+    if (auth.isTaken(r.email(), UserType.BUSINESS)) {
+      auth.notifyExisting(UserType.BUSINESS, r.email(), r.password());
+      return;
+    }
     Created created = create(r, true);
     Company c = created.company();
     c.setSubmittedAt(java.time.Instant.now());
@@ -227,6 +238,14 @@ public class CompanyService {
     if (r.categoryIds() != null) syncCategories(companyId, r.categoryIds());
     audit.log("company.settings_updated", "COMPANY", companyId, companyId, "holdHours=" + r.holdHours());
     return toView(c);
+  }
+
+  private void requireCategories(List<UUID> categoryIds) {
+    if (categoryIds == null) return;
+    for (UUID id : categoryIds.stream().distinct().toList()) {
+      if (!jdbc.sql("SELECT EXISTS (SELECT 1 FROM service_categories WHERE id = :id AND active)").param("id", id).query(Boolean.class).single())
+        throw ApiException.invalid("categoryIds", "INVALID_CATEGORY", "Kateqoriya tapılmadı");
+    }
   }
 
   void syncCategories(UUID companyId, List<UUID> categoryIds) {

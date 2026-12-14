@@ -28,11 +28,13 @@ public class BookingControllers {
   public static class PublicBookings {
     private final BookingService service;
     private final BookingQueryService queries;
+    private final online.aztrip.identity.AuthService auth;
 
     /** Signed-in customers only (see SecurityConfig); send an Idempotency-Key header to make retries safe. */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public BookingConfirmation create(@Valid @RequestBody CreateBookingRequest r, @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+      auth.requireVerifiedEmail(CurrentUser.userId());
       return service.createPublic(r, key, CurrentUser.userId());
     }
 

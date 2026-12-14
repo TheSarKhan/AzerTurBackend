@@ -24,7 +24,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
           new Rule("POST", "/auth/login/any", "login", 20, Duration.ofMinutes(5)),
           new Rule("POST", "/auth/handoff", "login", 20, Duration.ofMinutes(5)),
           new Rule("POST", "/auth/register", "register", 10, Duration.ofHours(1)),
-          new Rule("POST", "/auth/check-email", "check-email", 20, Duration.ofMinutes(5)),
+          new Rule("POST", "/auth/verification-email", "verification", 5, Duration.ofHours(1)),
           new Rule("POST", "/auth/google", "google", 20, Duration.ofMinutes(5)),
           new Rule("POST", "/auth/avatar", "avatar", 20, Duration.ofHours(1)),
           new Rule("POST", "/auth/forgot-password", "forgot", 5, Duration.ofHours(1)),

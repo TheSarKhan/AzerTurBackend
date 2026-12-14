@@ -33,15 +33,16 @@ class GoogleSignInIT extends BaseIT {
     var again = signIn("b", new GoogleIdentity("sub-new", "renamed@gmail.com", true, "Nigar", null));
     assertThat((String) again.get("$.me.user.id")).isEqualTo(id);
 
-    var check = post("/api/v1/auth/check-email", null, m("email", "new.google@gmail.com"));
-    assertThat((Boolean) check.get("$.exists")).isTrue();
-    assertThat((Boolean) check.get("$.hasPassword")).isFalse();
+    // a Google account has no password to sign in with
+    assertThat((Boolean) again.get("$.me.user.hasPassword")).isFalse();
   }
 
   @Test
   void linkingAnUnverifiedAccountDropsItsPasswordAndSessions() {
     // anyone could have registered this address before its owner arrived
-    var squatter = post("/api/v1/auth/register", null, m("email", "owner@gmail.com", "password", "Squatter123"));
+    // a session from before confirmation became mandatory
+    var squatter = registerCustomer("owner@gmail.com", "Squatter123", "");
+    jdbc.sql("UPDATE users SET email_verified_at = NULL WHERE email = 'owner@gmail.com'").update();
     var owner = signIn("c", new GoogleIdentity("sub-owner", "owner@gmail.com", true, "Owner", null));
     assertThat(owner.status()).isEqualTo(200);
     assertThat((String) owner.get("$.me.user.id")).isEqualTo((String) squatter.get("$.me.user.id"));
@@ -53,7 +54,7 @@ class GoogleSignInIT extends BaseIT {
 
   @Test
   void addressGoogleCannotVouchForNeedsThePassword() {
-    post("/api/v1/auth/register", null, m("email", "someone@mail.ru", "password", "Secret123"));
+    registerCustomer("someone@mail.ru", "Secret123", "");
     var attempt = signIn("d", new GoogleIdentity("sub-other", "someone@mail.ru", false, "X", null));
     assertThat(attempt.status()).isEqualTo(409);
     assertThat(post("/api/v1/auth/login", null, m("email", "someone@mail.ru", "password", "Secret123")).status()).isEqualTo(200);
