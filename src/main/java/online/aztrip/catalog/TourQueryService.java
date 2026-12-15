@@ -71,7 +71,8 @@ public class TourQueryService {
     if (p.dateFrom() != null || p.dateTo() != null || p.travelers() != null) {
       StringBuilder dep = new StringBuilder("EXISTS (SELECT 1 FROM tour_departures d WHERE d.tour_id = t.id AND d.status = 'OPEN' AND d.departure_date >= current_date");
       if (p.dateFrom() != null) { dep.append(" AND d.departure_date >= :dfrom"); q.param("dfrom", p.dateFrom()); }
-      if (p.dateTo() != null) { dep.append(" AND d.departure_date <= :dto"); q.param("dto", p.dateTo()); }
+      // "to" is the day the traveller wants to be back by, so the whole trip has to fit, not only its first day
+      if (p.dateTo() != null) { dep.append(" AND COALESCE(d.return_date, d.departure_date + (GREATEST(COALESCE(t.duration_days, 1), 1) - 1)::int) <= :dto"); q.param("dto", p.dateTo()); }
       if (p.travelers() != null) { dep.append(" AND d.capacity - d.held - d.confirmed >= :pax"); q.param("pax", p.travelers()); }
       q.where(dep.append(")").toString());
     }

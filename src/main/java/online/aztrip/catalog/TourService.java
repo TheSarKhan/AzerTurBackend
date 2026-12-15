@@ -121,6 +121,9 @@ public class TourService {
     boolean currencyChanged = !r.currency().equals(t.getCurrency());
     if (currencyChanged && jdbc.sql("SELECT count(*) FROM bookings WHERE tour_id = :t").param("t", id).query(Long.class).single() > 0)
       throw ApiException.conflict("CURRENCY_LOCKED", "Rezervasiyası olan turun valyutası dəyişdirilə bilməz");
+    String requestedMode = r.priceMode() == null ? "PER_PERSON" : r.priceMode();
+    if (!requestedMode.equals(t.getPriceMode()) && jdbc.sql("SELECT count(*) FROM tour_departures WHERE tour_id = :t").param("t", id).query(Long.class).single() > 0)
+      throw ApiException.conflict("PRICE_MODE_LOCKED", "Qiymət növünü dəyişmək üçün əvvəlcə əlavə edilmiş tarixləri silin");
     String before = materialSignature(t);
     apply(t, r);
     boolean material = !before.equals(materialSignature(t));
@@ -434,8 +437,8 @@ public class TourService {
     if (t.getPaymentTerms() == null) m.put("paymentTerms", "Ödəniş şərtləri tələb olunur");
     long media = jdbc.sql("SELECT count(*) FROM tour_media WHERE tour_id = :t").param("t", t.getId()).query(Long.class).single();
     if (media == 0) m.put("media", "Ən azı bir şəkil əlavə edin");
-    long deps = jdbc.sql("SELECT count(*) FROM tour_departures d WHERE d.tour_id = :t AND d.status = 'OPEN' AND d.departure_date >= current_date AND d.capacity > 0 AND EXISTS (SELECT 1 FROM departure_prices p WHERE p.departure_id = d.id)")
-        .param("t", t.getId()).query(Long.class).single();
+    long deps = jdbc.sql("SELECT count(*) FROM tour_departures d WHERE d.tour_id = :t AND d.status = 'OPEN' AND d.departure_date >= current_date AND d.capacity > d.held + d.confirmed AND EXISTS (SELECT 1 FROM departure_prices p WHERE p.departure_id = d.id AND p.room_option_id IS NULL AND p.passenger_type = :type)")
+        .param("t", t.getId()).param("type", "PER_PACKAGE".equals(t.getPriceMode()) ? "PACKAGE" : "ADULT").query(Long.class).single();
     if (deps == 0) m.put("departures", "Qiymətli və boş yerli ən azı bir gələcək tarix əlavə edin");
     if (jdbc.sql("SELECT count(*) FROM itinerary_days WHERE tour_id = :t").param("t", t.getId()).query(Long.class).single() == 0)
       m.put("itinerary", "Gün-gün proqram əlavə edin");

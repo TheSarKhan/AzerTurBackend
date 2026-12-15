@@ -118,6 +118,11 @@ class DataQualityIT extends MarketIT {
     assertThat((String) ok.get("$.tour.departures[1].returnDate")).isEqualTo(d1.plusDays(1).toString());
     assertThat((Integer) ok.get("$.tour.departures[1].capacity")).isEqualTo(6);
 
+    // a search between two dates keeps only the trips that are over by the second one
+    String search = "/api/v1/public/tours?companyId=" + c.companyId() + "&dateFrom=" + d1 + "&dateTo=";
+    assertThat(get(search + d1.plusDays(1), null).<Integer>get("$.totalElements")).isEqualTo(1);
+    assertThat(get(search + d1, null).<Integer>get("$.totalElements")).isEqualTo(0);
+
     // running it again changes nothing
     var again = post(base + "/departures/bulk", c.token(), m("dates", List.of(d1.toString(), d2.toString()), "capacity", 6, "prices", prices));
     assertThat((Integer) again.get("$.created")).isEqualTo(0);
