@@ -500,16 +500,37 @@ public class BookingService {
   }
 
   // =============================== customer side ===============================
+  /**
+   * A request the company has not confirmed yet is the customer's to withdraw, so it is cancelled at once. A confirmed booking
+   * is only asked about: the company decides, by its cancellation terms. Returns "cancelled" or "requested".
+   */
   @Transactional
-  public void requestCancellation(UUID bookingId, String reason) {
+  public String requestCancellation(UUID bookingId, String reason) {
     var b = jdbc.sql("SELECT company_id, code, service_title, status FROM bookings WHERE id = :b FOR UPDATE").param("b", bookingId)
         .query((rs, n) -> new Object[] {rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4)}).single();
     if (!OPEN.contains((String) b[3])) throw ApiException.conflict("BOOKING_CLOSED", "Bu rezervasiya artıq bağlanıb");
+    if (Set.of("NEW", "PENDING_CONFIRMATION").contains((String) b[3])) {
+      withdraw(bookingId, (UUID) b[0], (String) b[1], (String) b[2], (String) b[3], reason);
+      return "cancelled";
+    }
     boolean already = jdbc.sql("SELECT EXISTS (SELECT 1 FROM booking_events WHERE booking_id = :b AND body LIKE 'LƏĞV SORĞUSU%')").param("b", bookingId).query(Boolean.class).single();
     if (already) throw ApiException.conflict("ALREADY_REQUESTED", "Ləğv sorğusu artıq göndərilib");
     event(bookingId, "SYSTEM", null, null, "LƏĞV SORĞUSU: " + (reason == null || reason.isBlank() ? "səbəb göstərilməyib" : reason.trim()), CurrentUser.optional().map(p -> p.userId()).orElse(null), "Müştəri");
     notifications.toCompanyWithEmail((UUID) b[0], "bookings.view", "booking.cancel_requested", "Müştəri ləğv sorğusu göndərdi", b[1] + " — " + b[2], props.getUrls().getBusiness() + "/bookings/" + bookingId);
     audit.log("booking.cancel_requested", "BOOKING", bookingId, (UUID) b[0], reason);
+    return "requested";
+  }
+
+  private void withdraw(UUID bookingId, UUID companyId, String code, String title, String from, String reason) {
+    String why = reason == null || reason.isBlank() ? "Müştəri sorğunu ləğv etdi" : "Müştəri sorğunu ləğv etdi: " + reason.trim();
+    inventory.release(bookingId, "CANCEL");
+    commission.reverse(bookingId, "CANCEL");
+    jdbc.sql("UPDATE bookings SET status = 'CANCELLED', hold_expires_at = NULL, cancelled_at = now(), cancel_reason = :r, updated_at = now(), version = version + 1 WHERE id = :b")
+        .param("r", why).param("b", bookingId).update();
+    recomputePayment(bookingId);
+    event(bookingId, "STATUS", from, "CANCELLED", why, CurrentUser.optional().map(p -> p.userId()).orElse(null), "Müştəri");
+    notifications.toCompanyWithEmail(companyId, "bookings.view", "booking.cancelled_by_customer", "Müştəri rezervasiya sorğusunu ləğv etdi", code + " — " + title, props.getUrls().getBusiness() + "/bookings/" + bookingId);
+    audit.log("booking.cancelled_by_customer", "BOOKING", bookingId, companyId, reason);
   }
 
   @Transactional

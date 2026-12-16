@@ -59,7 +59,7 @@ public final class BookingDtos {
   // ---- views ----
   public record BookingRow(
       UUID id, String code, String serviceTitle, UUID customerId, String customerName, String customerPhone, String status, String paymentStatus, String source, String currency, BigDecimal total,
-      BigDecimal paid, LocalDate serviceDate, Instant createdAt, String assignedName, Instant holdExpiresAt) {}
+      BigDecimal paid, LocalDate serviceDate, Instant createdAt, String assignedName, Instant holdExpiresAt, boolean cancellationRequested) {}
 
   public record ItemView(String kind, String description, int quantity, BigDecimal unitPrice, BigDecimal total) {}
 
@@ -81,7 +81,7 @@ public final class BookingDtos {
       BigDecimal discount, BigDecimal total, BigDecimal paid, BigDecimal refunded, BigDecimal outstanding, String customerNote, String internalNote, Instant holdExpiresAt, UUID assignedMemberId,
       String assignedName, String cancelReason, UUID leadId, UUID quotationId, UUID travelRequestId, Instant confirmedAt, Instant completedAt, Instant cancelledAt, Instant createdAt, long version,
       List<ItemView> items, List<TravelerView> travelers, List<EventView> events, List<PaymentView> payments, List<RefundView> refunds, List<DocumentView> documents, CommissionView commission,
-      List<String> actions) {}
+      List<String> actions, boolean cancellationRequested) {}
 
   public record TrackingView(
       String code, String status, String paymentStatus, String serviceTitle, LocalDate serviceDate, LocalDate serviceEndDate, String currency, BigDecimal total, BigDecimal paid, BigDecimal outstanding,

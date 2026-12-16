@@ -20,7 +20,7 @@ public final class RequestDtos {
   public record Created(String code, String status, String accessToken, String trackUrl, int companiesNotified) {}
 
   public record OfferRequest(
-      @NotBlank @Size(max = 200) String title, @Size(max = 5000) String description, @NotNull @DecimalMin("0") BigDecimal price, @NotBlank @Size(min = 3, max = 3) String currency, @Size(max = 160) String hotelName,
+      @NotBlank @Size(max = 200) String title, @Size(max = 5000) String description, @NotNull @DecimalMin("0") @DecimalMax(value = "1000000", message = "Qiymət 1 000 000-dan çox ola bilməz") BigDecimal price, @NotBlank @Size(min = 3, max = 3) String currency, @Size(max = 160) String hotelName,
       @Min(0) @Max(90) Integer nights, @Size(max = 4000) String inclusions, LocalDate validUntil, UUID tourId) {}
 
   public record OfferView(UUID id, UUID companyId, String companyName, String companySlug, UUID companyLogoFileId, String title, String description, BigDecimal price, String currency, String hotelName, Integer nights,

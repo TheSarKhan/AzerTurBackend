@@ -38,6 +38,8 @@ class TravelRequestIT extends MarketIT {
 
     var offerA = put("/api/v1/business/requests/" + requestId + "/offer", a.token(), m("title", "İstanbul 5 gecə, 4* otel", "price", 1200, "currency", "USD", "hotelName", "Sultan Palace", "nights", 5, "inclusions", "Uçuş, otel, transfer"));
     assertThat(offerA.status()).isEqualTo(200);
+    var absurd = put("/api/v1/business/requests/" + requestId + "/offer", b.token(), m("title", "Səhv rəqəm", "price", 10000000000L, "currency", "USD"));
+    assertThat(absurd.status()).as(absurd.body()).isEqualTo(422);
     var offerB = put("/api/v1/business/requests/" + requestId + "/offer", b.token(), m("title", "İstanbul ekonom", "price", 1050, "currency", "USD", "hotelName", "City Inn", "nights", 5));
     assertThat(offerB.status()).isEqualTo(200);
     assertThat(put("/api/v1/business/requests/" + requestId + "/offer", b.token(), m("title", "İstanbul ekonom", "price", 1000, "currency", "USD", "nights", 5)).status()).isEqualTo(200); // update, not a second offer

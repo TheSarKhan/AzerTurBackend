@@ -33,6 +33,7 @@ public class CustomerService {
     if (p != null) existing = jdbc.sql("SELECT id FROM customers WHERE company_id = :c AND phone = :p AND deleted_at IS NULL ORDER BY created_at LIMIT 1").param("c", companyId).param("p", p).query(UUID.class).optional().orElse(null);
     if (existing == null && e != null) existing = jdbc.sql("SELECT id FROM customers WHERE company_id = :c AND lower(email) = :e AND deleted_at IS NULL ORDER BY created_at LIMIT 1").param("c", companyId).param("e", e).query(UUID.class).optional().orElse(null);
     if (existing != null) {
+      if (userId != null) refreshFromOwner(existing, name, p, userId);
       jdbc.sql("UPDATE customers SET email = COALESCE(email, :e), phone = COALESCE(phone, :p), user_id = COALESCE(user_id, :u), updated_at = now() WHERE id = :id")
           .param("e", e).param("p", p).param("u", userId).param("id", existing).update();
       return existing;
@@ -42,6 +43,23 @@ public class CustomerService {
         .param("id", id).param("c", companyId).param("n", Text.name(name)).param("p", p).param("e", e).param("s", SOURCES.contains(source) ? source : "OTHER").param("u", userId)
         .param("t", searchText(name, p, e)).update();
     return id;
+  }
+
+  /**
+   * What the customer types in their own newest request is the current name and phone, e.g. after they deleted the account and
+   * signed up again. A card that belongs to another living account is left alone, and so are the names on older bookings.
+   */
+  private void refreshFromOwner(UUID id, String name, String phone, UUID userId) {
+    if (name == null || name.isBlank()) return;
+    int changed = jdbc.sql(
+            """
+            UPDATE customers SET full_name = :n, phone = COALESCE(:p, phone), user_id = :u, updated_at = now() WHERE id = :id
+              AND (user_id IS NULL OR user_id = :u OR EXISTS (SELECT 1 FROM users x WHERE x.id = customers.user_id AND x.deleted_at IS NOT NULL))
+            """)
+        .param("n", Text.name(name)).param("p", phone).param("u", userId).param("id", id).update();
+    if (changed == 0) return;
+    var now = jdbc.sql("SELECT full_name, phone, email FROM customers WHERE id = :id").param("id", id).query((rs, n) -> new String[] {rs.getString(1), rs.getString(2), rs.getString(3)}).single();
+    jdbc.sql("UPDATE customers SET search_text = :t WHERE id = :id").param("t", searchText(now[0], now[1], now[2])).param("id", id).update();
   }
 
   /** A different customer of the same company with this phone or e-mail, if any. */

@@ -193,15 +193,6 @@ public class AuthService {
     return me(userId, null);
   }
 
-  @Transactional
-  public MeResponse disconnectGoogle(UUID userId) {
-    if (requireUser(userId).passwordHash() == null)
-      throw ApiException.conflict("PASSWORD_REQUIRED", "Əvvəlcə parol təyin edin, yoxsa hesaba girə bilməzsiniz");
-    jdbc.sql("UPDATE users SET google_sub = NULL, updated_at = now() WHERE id = :id").param("id", userId).update();
-    audit.log("auth.google_disconnected", "USER", userId, null, null);
-    return me(userId, null);
-  }
-
   public static void validatePassword(String password) {
     boolean letter = password.chars().anyMatch(Character::isLetter);
     boolean digit = password.chars().anyMatch(Character::isDigit);

@@ -46,8 +46,7 @@ public class BookingControllers {
     @PostMapping("/cancel-request")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public Map<String, String> cancel(@Valid @RequestBody CancelRequest r) {
-      service.requestCancellation(service.findByCodeAndContact(r.code(), r.contact()), r.reason());
-      return Map.of("status", "requested");
+      return Map.of("status", service.requestCancellation(service.findByCodeAndContact(r.code(), r.contact()), r.reason()));
     }
   }
 
@@ -77,8 +76,7 @@ public class BookingControllers {
     @PostMapping("/{id}/cancel-request")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public Map<String, String> cancel(@PathVariable UUID id, @RequestBody(required = false) Map<String, String> body) {
-      service.requestCancellation(queries.ownedByAccount(CurrentUser.userId(), id), body == null ? null : body.get("reason"));
-      return Map.of("status", "requested");
+      return Map.of("status", service.requestCancellation(queries.ownedByAccount(CurrentUser.userId(), id), body == null ? null : body.get("reason")));
     }
   }
 

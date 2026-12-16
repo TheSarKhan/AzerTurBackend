@@ -27,14 +27,16 @@ public class BookingQueryService {
 
   private static final String ROW_SELECT =
       "b.id, b.code, b.service_title, b.customer_id, b.contact_name AS customer_name, b.contact_phone, b.status, b.payment_status, b.source, b.currency, b.total, b.paid_amount - b.refunded_amount AS paid, "
-          + "b.service_date, b.created_at, au.full_name AS assigned_name, b.hold_expires_at";
+          + "b.service_date, b.created_at, au.full_name AS assigned_name, b.hold_expires_at, "
+          // asked for and not yet answered: the flag goes away once the booking is closed
+          + "(b.status IN ('CONFIRMED','IN_PROGRESS') AND EXISTS (SELECT 1 FROM booking_events e WHERE e.booking_id = b.id AND e.body LIKE 'LƏĞV SORĞUSU%')) AS cancel_requested";
   private static final String ROW_FROM =
       "bookings b JOIN customers c ON c.id = b.customer_id LEFT JOIN company_members am ON am.id = b.assigned_member_id LEFT JOIN users au ON au.id = am.user_id";
 
   private static final RowMapper<BookingRow> ROW = (rs, n) -> new BookingRow(rs.getObject("id", UUID.class), rs.getString("code"), rs.getString("service_title"), rs.getObject("customer_id", UUID.class),
       rs.getString("customer_name"), contact(rs.getString("contact_phone")), rs.getString("status"), rs.getString("payment_status"), rs.getString("source"), rs.getString("currency"), rs.getBigDecimal("total"),
       rs.getBigDecimal("paid"), rs.getObject("service_date", LocalDate.class), rs.getTimestamp("created_at").toInstant(), rs.getString("assigned_name"),
-      rs.getTimestamp("hold_expires_at") == null ? null : rs.getTimestamp("hold_expires_at").toInstant());
+      rs.getTimestamp("hold_expires_at") == null ? null : rs.getTimestamp("hold_expires_at").toInstant(), rs.getBoolean("cancel_requested"));
 
   /** A customer's phone or e-mail, for those allowed to see it. */
   private static String contact(String value) {
@@ -146,9 +148,10 @@ public class BookingQueryService {
     }
     return new BookingDetail(id, (String) h.get("code"), (String) h.get("source"), status, (String) h.get("ps"), (UUID) h.get("customerId"), (String) h.get("customerName"), (String) h.get("cn"), contact((String) h.get("cp")),
         contact((String) h.get("ce")), (UUID) h.get("tour"), (UUID) h.get("dep"), (UUID) h.get("room"), (String) h.get("title"), (LocalDate) h.get("sd"), (LocalDate) h.get("ed"), (String) h.get("cur"), (int) h.get("a"),
-        (int) h.get("ch"), (int) h.get("inf"), (int) h.get("seats"), (BigDecimal) h.get("sub"), (BigDecimal) h.get("disc"), total, paid, refunded, total.subtract(paid.subtract(refunded)), (String) h.get("cnote"),
+        (int) h.get("ch"), (int) h.get("inf"), (int) h.get("seats"), (BigDecimal) h.get("sub"), (BigDecimal) h.get("disc"), total, paid, refunded, active ? total.subtract(paid.subtract(refunded)) : BigDecimal.ZERO, (String) h.get("cnote"),
         (String) h.get("inote"), (Instant) h.get("hold"), (UUID) h.get("asg"), (String) h.get("asgName"), (String) h.get("cancel"), (UUID) h.get("lead"), (UUID) h.get("quot"), (UUID) h.get("tr"), (Instant) h.get("conf"),
-        (Instant) h.get("comp"), (Instant) h.get("canc"), (Instant) h.get("created"), (long) h.get("ver"), items, travelers, events, payments, refunds, documents, commission, actions);
+        (Instant) h.get("comp"), (Instant) h.get("canc"), (Instant) h.get("created"), (long) h.get("ver"), items, travelers, events, payments, refunds, documents, commission, actions,
+        Set.of("CONFIRMED", "IN_PROGRESS").contains(status) && events.stream().anyMatch(e -> e.body() != null && e.body().startsWith("LƏĞV SORĞUSU")));
   }
 
   // ---------------- customer facing ----------------
@@ -181,7 +184,7 @@ public class BookingQueryService {
       default -> "Rezervasiya ləğv edilib.";
     };
     BigDecimal total = (BigDecimal) h[7], paid = (BigDecimal) h[8];
-    return new TrackingView((String) h[0], status, (String) h[2], (String) h[3], (LocalDate) h[4], (LocalDate) h[5], (String) h[6], total, paid, total.subtract(paid).max(BigDecimal.ZERO), (int) h[9], (int) h[10], (int) h[11],
+    return new TrackingView((String) h[0], status, (String) h[2], (String) h[3], (LocalDate) h[4], (LocalDate) h[5], (String) h[6], total, paid, Set.of("CANCELLED", "REJECTED", "EXPIRED").contains(status) ? BigDecimal.ZERO : total.subtract(paid).max(BigDecimal.ZERO), (int) h[9], (int) h[10], (int) h[11],
         (Instant) h[12], (Instant) h[13], (CompanyContact) h[14], timeline, requested, payments, items, message,
         "REJECTED".equals(status) || "CANCELLED".equals(status) ? (String) h[15] : null);
   }
