@@ -52,9 +52,12 @@ public final class PlatformDtos {
   // ---- admin dashboard ----
   public record AdminDashboard(
       LocalDate from, LocalDate to, List<Money> gmv, List<Money> commissionAccrued, List<Money> commissionCollected, List<Money> commissionOutstanding, long companiesApproved, long companiesPending, long toursPublished,
-      long toursPending, long bookings, long bookingsMarketplace, long customers, long openRequests, long openTickets, List<DayPoint> series, List<StatusCount> companiesByStatus) {}
+      long toursPending, long bookings, long bookingsMarketplace, long customers, long openRequests, long openTickets, List<DayPoint> series, List<StatusCount> companiesByStatus, CustomerStats customerStats) {}
 
-  public record DayPoint(LocalDate date, long bookings, List<Money> gmv) {}
+  /** Who signed up on the marketplace (deleted accounts are not counted): all of them, except {@code added}, which is the chosen period. */
+  public record CustomerStats(long added, long verified, long google, long booked) {}
+
+  public record DayPoint(LocalDate date, long bookings, long signups, List<Money> gmv) {}
 
   public record StatusCount(String status, long count) {}
 

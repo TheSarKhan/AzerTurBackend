@@ -57,6 +57,30 @@ class UserAdminIT extends MarketIT {
   }
 
   @Test
+  void dashboardCountsTouristsWithoutDeletedAccounts() {
+    String admin = adminToken();
+    var before = get("/api/v1/admin/dashboard", admin);
+    int all = before.get("$.customers");
+    int added = before.get("$.customerStats.added");
+    int verified = before.get("$.customerStats.verified");
+
+    String email = "turist" + unique() + "@example.com";
+    String id = register(email, "Secret123");
+    var with = get("/api/v1/admin/dashboard", admin);
+    assertThat((int) with.get("$.customers")).isEqualTo(all + 1);
+    assertThat((int) with.get("$.customerStats.added")).isEqualTo(added + 1);
+    assertThat((int) with.get("$.customerStats.verified")).isEqualTo(verified + 1);
+    assertThat(with.<List<Integer>>get("$.series[*].signups").stream().mapToInt(Integer::intValue).sum()).isEqualTo(added + 1);
+    assertThat(get("/api/v1/admin/customers?q=" + email, admin).body()).contains(id);
+
+    assertThat(delete("/api/v1/admin/users/" + id, admin).status()).isEqualTo(204);
+    var after = get("/api/v1/admin/dashboard", admin);
+    assertThat((int) after.get("$.customers")).isEqualTo(all);
+    assertThat((int) after.get("$.customerStats.added")).isEqualTo(added);
+    assertThat(get("/api/v1/admin/customers?size=200", admin).body()).doesNotContain(id);
+  }
+
+  @Test
   void ownAccountAndCustomersAreProtected() {
     String admin = adminToken();
     String me = jdbc.sql("SELECT u.id::text FROM users u JOIN platform_admins a ON a.user_id = u.id JOIN roles r ON r.id = a.role_id WHERE r.code = 'SUPER_ADMIN' LIMIT 1").query(String.class).single();

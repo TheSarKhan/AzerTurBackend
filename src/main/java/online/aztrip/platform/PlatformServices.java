@@ -180,19 +180,25 @@ public class PlatformServices {
     jdbc.sql("SELECT created_at::date, count(*) FROM bookings WHERE source IN ('MARKETPLACE','TRAVEL_REQUEST') AND created_at >= :f AND created_at < :t GROUP BY 1").param("f", f).param("t", t).query((rs, n) -> { counts.put(rs.getObject(1, LocalDate.class), rs.getLong(2)); return 0; }).list();
     jdbc.sql("SELECT created_at::date, currency, sum(total) FROM bookings WHERE " + market + " AND created_at >= :f AND created_at < :t GROUP BY 1, 2").param("f", f).param("t", t)
         .query((rs, n) -> { gmvByDay.computeIfAbsent(rs.getObject(1, LocalDate.class), k -> new ArrayList<>()).add(new Money(rs.getString(2), rs.getBigDecimal(3))); return 0; }).list();
+    String tourists = "FROM users u WHERE u.user_type = 'CUSTOMER' AND u.deleted_at IS NULL";
+    Map<LocalDate, Long> signups = new HashMap<>();
+    jdbc.sql("SELECT u.created_at::date, count(*) " + tourists + " AND u.created_at >= :f AND u.created_at < :t GROUP BY 1").param("f", f).param("t", t).query((rs, n) -> { signups.put(rs.getObject(1, LocalDate.class), rs.getLong(2)); return 0; }).list();
+    CustomerStats stats = new CustomerStats(count("SELECT count(*) " + tourists + " AND u.created_at >= :f AND u.created_at < :t", "f", f, "t", t),
+        count("SELECT count(*) " + tourists + " AND u.email_verified_at IS NOT NULL"), count("SELECT count(*) " + tourists + " AND u.google_sub IS NOT NULL"),
+        count("SELECT count(*) " + tourists + " AND EXISTS (SELECT 1 FROM bookings b WHERE b.account_user_id = u.id)"));
     List<DayPoint> series = new ArrayList<>();
-    for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) series.add(new DayPoint(d, counts.getOrDefault(d, 0L), gmvByDay.getOrDefault(d, List.of())));
+    for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) series.add(new DayPoint(d, counts.getOrDefault(d, 0L), signups.getOrDefault(d, 0L), gmvByDay.getOrDefault(d, List.of())));
     List<StatusCount> companies = jdbc.sql("SELECT status, count(*) FROM companies GROUP BY status ORDER BY status").query((rs, n) -> new StatusCount(rs.getString(1), rs.getLong(2))).list();
     return new AdminDashboard(from, to, gmv, accrued, collected, outstanding, count("SELECT count(*) FROM companies WHERE status = 'APPROVED'"), count("SELECT count(*) FROM companies WHERE status IN ('PENDING_REVIEW','UNDER_REVIEW')"),
         count("SELECT count(*) FROM tours WHERE status = 'PUBLISHED'"), count("SELECT count(*) FROM tours WHERE status = 'PENDING_REVIEW'"), count("SELECT count(*) FROM bookings WHERE created_at >= :f AND created_at < :t", "f", f, "t", t),
-        count("SELECT count(*) FROM bookings WHERE source IN ('MARKETPLACE','TRAVEL_REQUEST') AND created_at >= :f AND created_at < :t", "f", f, "t", t), count("SELECT count(*) FROM users WHERE user_type = 'CUSTOMER'"),
-        count("SELECT count(*) FROM travel_requests WHERE status IN ('OPEN','OFFERS_RECEIVED')"), count("SELECT count(*) FROM support_tickets WHERE status NOT IN ('RESOLVED','CLOSED')"), series, companies);
+        count("SELECT count(*) FROM bookings WHERE source IN ('MARKETPLACE','TRAVEL_REQUEST') AND created_at >= :f AND created_at < :t", "f", f, "t", t), count("SELECT count(*) " + tourists),
+        count("SELECT count(*) FROM travel_requests WHERE status IN ('OPEN','OFFERS_RECEIVED')"), count("SELECT count(*) FROM support_tickets WHERE status NOT IN ('RESOLVED','CLOSED')"), series, companies, stats);
   }
 
   @Transactional(readOnly = true)
   public PageResponse<AdminCustomerRow> customers(String q, String status, Paging paging) {
     SqlQuery query = new SqlQuery("u.id, COALESCE(NULLIF(u.full_name, ''), u.email) AS full_name, u.email, u.phone, u.status, u.email_verified_at, (SELECT count(*) FROM bookings b WHERE b.account_user_id = u.id) AS bookings, u.created_at, u.last_login_at", "users u")
-        .where("u.user_type = 'CUSTOMER'");
+        .where("u.user_type = 'CUSTOMER' AND u.deleted_at IS NULL");
     query.whereIf(status, "u.status = :s", "s");
     if (q != null && !q.isBlank()) query.where("(lower(u.full_name) LIKE :q OR lower(u.email) LIKE :q OR u.phone LIKE :q)", "q", "%" + q.trim().toLowerCase() + "%");
     return query.page(jdbc, paging, "u.created_at DESC, u.id", (rs, n) -> new AdminCustomerRow(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
