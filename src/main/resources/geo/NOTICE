@@ -1,0 +1,3 @@
+cities.tsv.gz holds the country code and name of every city in the GeoNames "cities1000" dump
+(https://download.geonames.org/export/dump/), biggest city first within a country.
+Data by GeoNames (https://www.geonames.org), licensed under CC BY 4.0. Taken on 2026-12-16.

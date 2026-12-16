@@ -1,85 +1,67 @@
 package online.aztrip.geo;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.text.Collator;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Supplier;
-import lombok.extern.slf4j.Slf4j;
+import java.util.zip.GZIPInputStream;
 import online.aztrip.common.ApiException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.json.JsonMapper;
 
-/** Countries and cities for dropdowns. Answers are kept for a day, and an old answer beats an error. */
-@Slf4j
+/**
+ * Countries and cities for dropdowns, from the GeoNames list shipped with the application (see geo/NOTICE), so that no
+ * outside service has to answer while somebody is filling in a form.
+ */
 @Service
 public class GeoService {
-  private static final Duration KEEP = Duration.ofHours(24);
   private static final Locale AZ = Locale.of("az");
 
   public record Country(String code, String name) {}
 
-  private record Codes(List<Code> results) {}
-
-  private record Code(@JsonProperty("country_code") String code) {}
-
-  private record City(String name) {}
-
-  private record Cached(Object value, Instant until) {}
-
-  private final GeoNamesClient source;
-  private final JsonMapper json;
-  private final Map<String, Cached> cache = new ConcurrentHashMap<>();
-
-  public GeoService(GeoNamesClient source, JsonMapper json) {
-    this.source = source;
-    this.json = json;
-  }
+  private final Map<String, List<String>> cities = load();
+  private final List<Country> countries = named(cities);
 
   /** Azerbaijan first, the rest in Azerbaijani alphabetical order. */
   public List<Country> countries() {
-    return cached("countries", () -> {
-      Collator order = Collator.getInstance(AZ);
-      return json.readValue(source.countryCodes(), Codes.class).results().stream()
-          .map(Code::code)
-          .filter(code -> code != null && code.matches("[A-Z]{2}"))
-          .map(code -> new Country(code, Locale.of("", code).getDisplayCountry(AZ)))
-          .filter(c -> !c.name().equals(c.code()))
-          .sorted(Comparator.<Country, Boolean>comparing(c -> !c.code().equals("AZ")).thenComparing(Country::name, order))
-          .toList();
-    });
+    return countries;
   }
 
   /** The cities of one country, biggest first. */
   public List<String> cities(String code) {
-    if (countries().stream().noneMatch(c -> c.code().equals(code))) throw ApiException.notFound("COUNTRY_NOT_FOUND", "Ölkə tapılmadı");
-    return cached("cities:" + code, () -> Arrays.stream(json.readValue(source.cities(code), City[].class))
-        .map(City::name)
-        .filter(name -> name != null && !name.isBlank())
-        .map(name -> "AZ".equals(code) ? AzerbaijaniCityNames.of(name) : name)
-        .distinct()
-        .toList());
+    List<String> found = cities.get(code);
+    if (found == null) throw ApiException.notFound("COUNTRY_NOT_FOUND", "Ölkə tapılmadı");
+    return found;
   }
 
-  @SuppressWarnings("unchecked")
-  private <T> T cached(String key, Supplier<T> load) {
-    Cached hit = cache.get(key);
-    if (hit != null && hit.until().isAfter(Instant.now())) return (T) hit.value();
-    try {
-      T value = load.get();
-      cache.put(key, new Cached(value, Instant.now().plus(KEEP)));
-      return value;
-    } catch (RuntimeException e) {
-      log.warn("Could not load {}: {}", key, e.toString());
-      if (hit != null) return (T) hit.value();
-      throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "GEO_UNAVAILABLE", "Siyahı hazırda yüklənmir. Bir azdan yenidən cəhd et");
+  private static List<Country> named(Map<String, List<String>> cities) {
+    Collator order = Collator.getInstance(AZ);
+    return cities.keySet().stream()
+        .map(code -> new Country(code, Locale.of("", code).getDisplayCountry(AZ)))
+        .filter(c -> !c.name().equals(c.code()))
+        .sorted(Comparator.<Country, Boolean>comparing(c -> !c.code().equals("AZ")).thenComparing(Country::name, order))
+        .toList();
+  }
+
+  private static Map<String, List<String>> load() {
+    Map<String, List<String>> byCountry = new HashMap<>();
+    try (var in = new BufferedReader(new InputStreamReader(new GZIPInputStream(GeoService.class.getResourceAsStream("/geo/cities.tsv.gz")), StandardCharsets.UTF_8))) {
+      for (String line = in.readLine(); line != null; line = in.readLine()) {
+        String code = line.substring(0, 2);
+        String name = line.substring(3);
+        byCountry.computeIfAbsent(code, c -> new ArrayList<>()).add("AZ".equals(code) ? AzerbaijaniCityNames.of(name) : name);
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException("The city list cannot be read", e);
     }
+    byCountry.replaceAll((code, names) -> names.stream().distinct().toList());
+    return byCountry;
   }
 }
