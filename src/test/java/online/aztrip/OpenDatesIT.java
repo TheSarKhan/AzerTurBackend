@@ -66,10 +66,10 @@ class OpenDatesIT extends MarketIT {
 
     // the customer asks for a day; a past day is refused
     String preferred = LocalDate.now().plusDays(7).toString();
-    var past = post("/api/v1/public/bookings", customerToken(), m("tourId", id, "departureId", depId, "adults", 2, "children", 1, "acceptTerms", true, "preferredDate", LocalDate.now().minusDays(1).toString(),
+    var past = post("/api/v1/public/bookings", customerToken(), m("tourId", id, "departureId", depId, "adults", 2, "children", 1, "acceptTerms", true, "preferredDate", LocalDate.now().minusDays(1).toString(), "preferredEndDate", LocalDate.now().plusDays(8).toString(),
         "contact", m("name", "Müştəri", "phone", "0501110111", "email", "musteri111@example.com")));
     assertThat(past.status()).isEqualTo(422);
-    var ok = post("/api/v1/public/bookings", customerToken(), m("tourId", id, "departureId", depId, "adults", 2, "children", 1, "acceptTerms", true, "preferredDate", preferred,
+    var ok = post("/api/v1/public/bookings", customerToken(), m("tourId", id, "departureId", depId, "adults", 2, "children", 1, "acceptTerms", true, "preferredDate", preferred, "preferredEndDate", LocalDate.now().plusDays(8).toString(),
         "contact", m("name", "Müştəri", "phone", "0501110112", "email", "musteri112@example.com")));
     assertThat(ok.status()).as(ok.toString()).isEqualTo(201);
     String code = ok.get("$.code");
@@ -77,10 +77,13 @@ class OpenDatesIT extends MarketIT {
     var booking = get("/api/v1/business/bookings/" + bookingId, c.token());
     assertThat((String) booking.get("$.status")).isEqualTo("NEW");
     assertThat((String) booking.get("$.serviceDate")).isEqualTo(preferred);
+    var noEnd = post("/api/v1/public/bookings", customerToken(), m("tourId", id, "departureId", depId, "adults", 2, "children", 1, "acceptTerms", true, "preferredDate", preferred,
+        "contact", m("name", "Müştəri", "phone", "0501110113", "email", "musteri113@example.com")));
+    assertThat(noEnd.status()).isEqualTo(422);
     assertThat(booking.<Object>get("$.total").toString()).startsWith("70"); // 2 x 25 + 1 x 20
 
-    // a request without any day is fine too, and nothing is counted against seats
-    var noDay = post("/api/v1/public/bookings", customerToken(), m("tourId", id, "departureId", depId, "adults", 8, "acceptTerms", true, "contact", m("name", "Qrup", "phone", "0501110113", "email", "qrup113@example.com")));
+    // both days are required, and nothing is counted against seats
+    var noDay = post("/api/v1/public/bookings", customerToken(), m("tourId", id, "departureId", depId, "adults", 8, "acceptTerms", true, "preferredDate", LocalDate.now().plusDays(10).toString(), "preferredEndDate", LocalDate.now().plusDays(11).toString(), "contact", m("name", "Qrup", "phone", "0501110113", "email", "qrup113@example.com")));
     assertThat(noDay.status()).isEqualTo(201);
 
     // the company confirms; the usual process follows

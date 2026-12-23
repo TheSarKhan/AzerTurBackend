@@ -80,8 +80,11 @@ public class BookingService {
     UUID customerId = customers.findOrCreate(companyId, r.contact().name(), r.contact().phone(), r.contact().email(), "MARKETPLACE", accountUserId);
     var dates = jdbc.sql("SELECT departure_date, return_date FROM tour_departures WHERE id = :d").param("d", r.departureId()).query((rs, n) -> new LocalDate[] {rs.getObject(1, LocalDate.class), rs.getObject(2, LocalDate.class)}).single();
     if (dates[0] == null) { // dateless service: the day is only a wish until the company answers
-      if (r.preferredDate() != null && r.preferredDate().isBefore(LocalDate.now())) throw ApiException.invalid("preferredDate", "PAST_DATE", "Keçmiş tarix seçmək olmaz");
-      dates = new LocalDate[] {r.preferredDate(), null};
+      if (r.preferredDate() == null) throw ApiException.invalid("preferredDate", "REQUIRED", "Gediş tarixini yazın");
+      if (r.preferredEndDate() == null) throw ApiException.invalid("preferredEndDate", "REQUIRED", "Qayıdış tarixini yazın");
+      if (r.preferredDate().isBefore(LocalDate.now())) throw ApiException.invalid("preferredDate", "PAST_DATE", "Keçmiş tarix seçmək olmaz");
+      if (r.preferredEndDate().isBefore(r.preferredDate())) throw ApiException.invalid("preferredEndDate", "BEFORE_START", "Qayıdış tarixi gedişdən əvvəl ola bilməz");
+      dates = new LocalDate[] {r.preferredDate(), r.preferredEndDate()};
     }
     BigDecimal percent = commission.resolvePercent(companyId, t.categoryId(), "MARKETPLACE");
     UUID id = Ids.next();
