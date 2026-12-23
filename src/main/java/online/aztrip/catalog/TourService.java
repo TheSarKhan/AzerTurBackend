@@ -261,27 +261,34 @@ public class TourService {
   public TourEditorView saveDeparture(UUID companyId, UUID tourId, UUID departureId, DepartureRequest r) {
     Tour t = load(companyId, tourId);
     requireEditable(t);
-    if (departureId == null && r.departureDate().isBefore(LocalDate.now())) throw ApiException.invalid("departureDate", "PAST_DATE", "Keçmiş tarix əlavə etmək olmaz");
-    if (r.returnDate() != null && r.returnDate().isBefore(r.departureDate())) throw ApiException.invalid("returnDate", "INVALID_RETURN", "Qayıdış tarixi yola düşmədən əvvəl ola bilməz");
+    if (departureId == null && r.departureDate() != null && r.departureDate().isBefore(LocalDate.now())) throw ApiException.invalid("departureDate", "PAST_DATE", "Keçmiş tarix əlavə etmək olmaz");
+    if (r.departureDate() == null && r.returnDate() != null) throw ApiException.invalid("returnDate", "INVALID_RETURN", "Tarixsiz xidmətdə qayıdış tarixi olmur");
+    if (r.departureDate() != null && r.returnDate() != null && r.returnDate().isBefore(r.departureDate())) throw ApiException.invalid("returnDate", "INVALID_RETURN", "Qayıdış tarixi yola düşmədən əvvəl ola bilməz");
     if (r.status() != null && !Set.of("OPEN", "CLOSED").contains(r.status())) throw ApiException.invalid("status", "INVALID_STATUS", "Status yanlışdır");
     validatePrices(t, tourId, r.prices());
     UUID id = departureId;
+    boolean standing = r.departureDate() == null;
+    int capacity = standing ? 0 : r.capacity();
     if (id == null) {
+      if (standing && jdbc.sql("SELECT 1 FROM tour_departures WHERE tour_id = :t AND departure_date IS NULL").param("t", tourId).query(Integer.class).optional().isPresent())
+        throw ApiException.conflict("OPEN_DATES_EXIST", "Bu xidmətin tarixsiz qiyməti artıq var, onu redaktə edin");
       id = Ids.next();
       jdbc.sql("INSERT INTO tour_departures (id, tour_id, departure_date, return_date, capacity, status, note) VALUES (:i, :t, :d, :r, :c, :s, :n)")
-          .param("i", id).param("t", tourId).param("d", r.departureDate()).param("r", r.returnDate()).param("c", r.capacity()).param("s", r.status() == null ? "OPEN" : r.status()).param("n", Text.blankToNull(r.note())).update();
+          .param("i", id).param("t", tourId).param("d", r.departureDate()).param("r", r.returnDate()).param("c", capacity).param("s", r.status() == null ? "OPEN" : r.status()).param("n", Text.blankToNull(r.note())).update();
     } else {
-      var cur = jdbc.sql("SELECT held + confirmed FROM tour_departures WHERE id = :i AND tour_id = :t FOR UPDATE").param("i", id).param("t", tourId).query(Integer.class).optional()
+      var row = jdbc.sql("SELECT held + confirmed, departure_date IS NULL FROM tour_departures WHERE id = :i AND tour_id = :t FOR UPDATE").param("i", id).param("t", tourId).query((rs, n) -> new Object[] {rs.getInt(1), rs.getBoolean(2)}).optional()
           .orElseThrow(() -> ApiException.notFound("DEPARTURE_NOT_FOUND", "Tarix tapılmadı"));
-      if (r.capacity() < cur) throw ApiException.conflict("CAPACITY_BELOW_BOOKED", "Tutumluluq artıq rezerv edilmiş yerlərdən az ola bilməz (" + cur + ")");
+      int cur = (int) row[0];
+      if ((boolean) row[1] != standing) throw ApiException.invalid("departureDate", "DATE_MODE_CHANGE", "Tarixli qeyd tarixsizə (və əksinə) çevrilə bilməz");
+      if (capacity < cur) throw ApiException.conflict("CAPACITY_BELOW_BOOKED", "Tutumluluq artıq rezerv edilmiş yerlərdən az ola bilməz (" + cur + ")");
       jdbc.sql("UPDATE tour_departures SET departure_date = :d, return_date = :r, capacity = :c, status = COALESCE(:s, status), note = :n, updated_at = now() WHERE id = :i")
-          .param("d", r.departureDate()).param("r", r.returnDate()).param("c", r.capacity()).param("s", r.status()).param("n", Text.blankToNull(r.note())).param("i", id).update();
+          .param("d", r.departureDate()).param("r", r.returnDate()).param("c", capacity).param("s", r.status()).param("n", Text.blankToNull(r.note())).param("i", id).update();
     }
     jdbc.sql("DELETE FROM departure_prices WHERE departure_id = :d").param("d", id).update();
     for (PriceRow p : r.prices())
       jdbc.sql("INSERT INTO departure_prices (id, departure_id, room_option_id, passenger_type, amount) VALUES (:i, :d, :r, :t, :a)").param("i", Ids.next()).param("d", id).param("r", p.roomOptionId()).param("t", p.passengerType()).param("a", p.amount()).update();
     projection.refresh(tourId);
-    audit.log("tour.departure_saved", "TOUR", tourId, companyId, r.departureDate().toString());
+    audit.log("tour.departure_saved", "TOUR", tourId, companyId, standing ? "tarixsiz" : r.departureDate().toString());
     return editor(companyId, tourId);
   }
 
@@ -294,7 +301,7 @@ public class TourService {
     LocalDate today = LocalDate.now();
     var unique = new java.util.TreeSet<>(r.dates());
     if (unique.first().isBefore(today)) throw ApiException.invalid("dates", "PAST_DATE", "Keçmiş tarix əlavə etmək olmaz");
-    Set<LocalDate> existing = new HashSet<>(jdbc.sql("SELECT departure_date FROM tour_departures WHERE tour_id = :t").param("t", tourId).query(LocalDate.class).list());
+    Set<LocalDate> existing = new HashSet<>(jdbc.sql("SELECT departure_date FROM tour_departures WHERE tour_id = :t AND departure_date IS NOT NULL").param("t", tourId).query(LocalDate.class).list());
     List<LocalDate> skipped = new ArrayList<>();
     int created = 0;
     for (LocalDate d : unique) {
@@ -363,7 +370,7 @@ public class TourService {
 
   List<DepartureView> departures(UUID tourId) {
     record D(UUID id, LocalDate dep, LocalDate ret, int cap, int held, int conf, String status, String note) {}
-    List<D> rows = jdbc.sql("SELECT id, departure_date, return_date, capacity, held, confirmed, status, note FROM tour_departures WHERE tour_id = :t ORDER BY departure_date").param("t", tourId)
+    List<D> rows = jdbc.sql("SELECT id, departure_date, return_date, capacity, held, confirmed, status, note FROM tour_departures WHERE tour_id = :t ORDER BY departure_date NULLS FIRST").param("t", tourId)
         .query((rs, n) -> new D(rs.getObject(1, UUID.class), rs.getObject(2, LocalDate.class), rs.getObject(3, LocalDate.class), rs.getInt(4), rs.getInt(5), rs.getInt(6), rs.getString(7), rs.getString(8))).list();
     Map<UUID, List<PriceRow>> prices = new HashMap<>();
     jdbc.sql("SELECT p.departure_id, p.room_option_id, p.passenger_type, p.amount FROM departure_prices p JOIN tour_departures d ON d.id = p.departure_id WHERE d.tour_id = :t").param("t", tourId)
@@ -437,9 +444,9 @@ public class TourService {
     if (t.getPaymentTerms() == null) m.put("paymentTerms", "Ödəniş şərtləri tələb olunur");
     long media = jdbc.sql("SELECT count(*) FROM tour_media WHERE tour_id = :t").param("t", t.getId()).query(Long.class).single();
     if (media == 0) m.put("media", "Ən azı bir şəkil əlavə edin");
-    long deps = jdbc.sql("SELECT count(*) FROM tour_departures d WHERE d.tour_id = :t AND d.status = 'OPEN' AND d.departure_date >= current_date AND d.capacity > d.held + d.confirmed AND EXISTS (SELECT 1 FROM departure_prices p WHERE p.departure_id = d.id AND p.room_option_id IS NULL AND p.passenger_type = :type)")
+    long deps = jdbc.sql("SELECT count(*) FROM tour_departures d WHERE d.tour_id = :t AND d.status = 'OPEN' AND (d.departure_date IS NULL OR (d.departure_date >= current_date AND d.capacity > d.held + d.confirmed)) AND EXISTS (SELECT 1 FROM departure_prices p WHERE p.departure_id = d.id AND p.room_option_id IS NULL AND p.passenger_type = :type)")
         .param("t", t.getId()).param("type", "PER_PACKAGE".equals(t.getPriceMode()) ? "PACKAGE" : "ADULT").query(Long.class).single();
-    if (deps == 0) m.put("departures", "Qiymətli və boş yerli ən azı bir gələcək tarix əlavə edin");
+    if (deps == 0) m.put("departures", "Qiymətli və boş yerli ən azı bir gələcək tarix əlavə edin və ya tarixsiz qiymət göstərin");
     if (jdbc.sql("SELECT count(*) FROM itinerary_days WHERE tour_id = :t").param("t", t.getId()).query(Long.class).single() == 0)
       m.put("itinerary", "Gün-gün proqram əlavə edin");
     return m;

@@ -26,7 +26,7 @@ public class PricingService {
     TourInfo t = jdbc.sql("SELECT currency, price_mode, discount_percent, child_percent, infant_percent FROM tours WHERE id = :t").param("t", tourId)
         .query((rs, n) -> new TourInfo(rs.getString(1), rs.getString(2), rs.getBigDecimal(3), rs.getObject(4, Integer.class), rs.getObject(5, Integer.class))).optional()
         .orElseThrow(() -> ApiException.notFound("TOUR_NOT_FOUND", "Tur tapılmadı"));
-    var dep = jdbc.sql("SELECT capacity - held - confirmed AS free, status, departure_date >= current_date AS future FROM tour_departures WHERE id = :d AND tour_id = :t")
+    var dep = jdbc.sql("SELECT CASE WHEN departure_date IS NULL THEN 100000 ELSE capacity - held - confirmed END AS free, status, (departure_date IS NULL OR departure_date >= current_date) AS future FROM tour_departures WHERE id = :d AND tour_id = :t")
         .param("d", r.departureId()).param("t", tourId).query((rs, n) -> new Object[] {rs.getInt(1), rs.getString(2), rs.getBoolean(3)}).optional()
         .orElseThrow(() -> ApiException.notFound("DEPARTURE_NOT_FOUND", "Tarix tapılmadı"));
     if (!"OPEN".equals(dep[1]) || !(boolean) dep[2]) throw ApiException.conflict("DEPARTURE_CLOSED", "Bu tarix üçün rezervasiya bağlıdır");

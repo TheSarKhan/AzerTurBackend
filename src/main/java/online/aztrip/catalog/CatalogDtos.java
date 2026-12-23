@@ -49,8 +49,9 @@ public final class CatalogDtos {
 
   public record PriceRow(UUID roomOptionId, @NotBlank String passengerType, @NotNull @DecimalMin("0") BigDecimal amount) {}
 
+  /** A null departureDate is the tour's standing (dateless) departure: prices only, customers pick a preferred date themselves. */
   public record DepartureRequest(
-      @NotNull LocalDate departureDate, LocalDate returnDate, @Min(0) @Max(10000) int capacity, String status, @Size(max = 300) String note, @NotNull @Valid List<PriceRow> prices) {}
+      LocalDate departureDate, LocalDate returnDate, @Min(0) @Max(10000) int capacity, String status, @Size(max = 300) String note, @NotNull @Valid List<PriceRow> prices) {}
 
   /** The same capacity, prices and note for many dates; `returnAfterDays` (e.g. duration - 1) derives each return date. */
   public record BulkDepartureRequest(

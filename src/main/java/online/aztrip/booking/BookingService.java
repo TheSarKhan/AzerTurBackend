@@ -33,6 +33,7 @@ public class BookingService {
   private final EmailService email;
   private final Crypto crypto;
   private final AppProperties props;
+  private final online.aztrip.ticket.TicketService tickets;
 
   private static final Set<String> MANUAL_SOURCES = Set.of("PHONE", "INSTAGRAM", "WHATSAPP", "OFFICE", "OTHER");
   private static final Set<String> METHODS = Set.of("CASH", "BANK_TRANSFER", "CARD_POS", "OTHER");
@@ -78,6 +79,10 @@ public class BookingService {
     UUID companyId = t.companyId();
     UUID customerId = customers.findOrCreate(companyId, r.contact().name(), r.contact().phone(), r.contact().email(), "MARKETPLACE", accountUserId);
     var dates = jdbc.sql("SELECT departure_date, return_date FROM tour_departures WHERE id = :d").param("d", r.departureId()).query((rs, n) -> new LocalDate[] {rs.getObject(1, LocalDate.class), rs.getObject(2, LocalDate.class)}).single();
+    if (dates[0] == null) { // dateless service: the day is only a wish until the company answers
+      if (r.preferredDate() != null && r.preferredDate().isBefore(LocalDate.now())) throw ApiException.invalid("preferredDate", "PAST_DATE", "Keçmiş tarix seçmək olmaz");
+      dates = new LocalDate[] {r.preferredDate(), null};
+    }
     BigDecimal percent = commission.resolvePercent(companyId, t.categoryId(), "MARKETPLACE");
     UUID id = Ids.next();
     String code = nextCode();
@@ -183,7 +188,7 @@ public class BookingService {
       if (r.departureId() == null) throw ApiException.invalid("departureId", "DEPARTURE_REQUIRED", "Tarix seçilməlidir");
       quote = pricing.quote(r.tourId(), new QuoteRequest(r.departureId(), r.roomOptionId(), r.adults(), r.children(), r.infants(), r.packages()));
       var dates = jdbc.sql("SELECT departure_date, return_date FROM tour_departures WHERE id = :d").param("d", r.departureId()).query((rs, n) -> new LocalDate[] {rs.getObject(1, LocalDate.class), rs.getObject(2, LocalDate.class)}).single();
-      title = t.title(); currency = quote.currency(); categoryId = t.categoryId(); sd = dates[0]; ed = dates[1]; seats = quote.seats();
+      title = t.title(); currency = quote.currency(); categoryId = t.categoryId(); sd = dates[0] != null ? dates[0] : r.serviceDate(); ed = dates[0] != null ? dates[1] : r.serviceEndDate(); seats = quote.seats();
       subtotal = quote.subtotal();
       discount = quote.discount().add(discount);
     } else {
@@ -233,6 +238,7 @@ public class BookingService {
       jdbc.sql("INSERT INTO lead_activities (id, lead_id, company_id, kind, body, actor_user_id) VALUES (:id, :l, :c, 'SYSTEM', 'Rezervasiyaya çevrildi', :a)").param("id", Ids.next()).param("l", r.leadId()).param("c", companyId).param("a", CurrentUser.optional().map(p -> p.userId()).orElse(null)).update();
     }
     audit.log("booking.created_manual", "BOOKING", bookingId, companyId, source);
+    if ("CONFIRMED".equals(initial)) tickets.issue(bookingId, true);
     return bookingId;
   }
 
@@ -293,6 +299,8 @@ public class BookingService {
     event(bookingId, "STATUS", b.status(), to, reason, CurrentUser.userId(), "Əməkdaş");
     audit.log("booking." + action.toLowerCase(), "BOOKING", bookingId, companyId, reason);
     notifyCustomerOfStatus(bookingId, b, to, reason);
+    if (to.equals("CONFIRMED")) tickets.issue(bookingId, true);
+    if (Set.of("CANCELLED", "REJECTED").contains(to)) tickets.voidAll(bookingId);
   }
 
   private boolean paidInFull(UUID bookingId) {

@@ -145,7 +145,7 @@ public class SampleDataSeeder implements ApplicationRunner {
       UUID tourId = tourIds.get(i);
       UUID dep = jdbc.sql("SELECT id FROM tour_departures WHERE tour_id = :t ORDER BY departure_date LIMIT 1").param("t", tourId).query(UUID.class).single();
       String[] p = people[i];
-      var c = bookings.createPublic(new CreateBookingRequest(tourId, dep, null, 2, i, 0, null, new Contact(p[0], p[1], "musteri" + i + "@example.com"), null, "Mərkəzə yaxın yerləşmə", true), null, null);
+      var c = bookings.createPublic(new CreateBookingRequest(tourId, dep, null, 2, i, 0, null, new Contact(p[0], p[1], "musteri" + i + "@example.com"), null, "Mərkəzə yaxın yerləşmə", true, null), null, null);
       codes.add(c.code());
     }
     for (int i = 0; i < codes.size(); i++) {

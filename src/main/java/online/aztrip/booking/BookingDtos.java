@@ -20,7 +20,9 @@ public final class BookingDtos {
   /** Marketplace booking request: a customer asks the company to confirm. No payment is taken. */
   public record CreateBookingRequest(
       @NotNull UUID tourId, @NotNull UUID departureId, UUID roomOptionId, @Min(0) @Max(50) int adults, @Min(0) @Max(50) int children, @Min(0) @Max(50) int infants, @Min(1) @Max(50) Integer packages,
-      @NotNull @Valid Contact contact, @Valid List<TravelerInput> travelers, @Size(max = 2000) String note, @AssertTrue(message = "Şərtlərlə razılaşmaq tələb olunur") boolean acceptTerms) {}
+      @NotNull @Valid Contact contact, @Valid List<TravelerInput> travelers, @Size(max = 2000) String note, @AssertTrue(message = "Şərtlərlə razılaşmaq tələb olunur") boolean acceptTerms,
+      /** For a dateless service: the day the customer would like. Ignored for a dated departure. */
+      LocalDate preferredDate) {}
 
   public record CompanyContact(String name, String phone, String email) {}
 

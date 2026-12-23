@@ -28,6 +28,8 @@ public class InventoryService {
   @Transactional(propagation = Propagation.MANDATORY)
   public void hold(UUID bookingId, UUID departureId, int seats, Instant expiresAt, boolean confirmedImmediately) {
     if (seats <= 0) return;
+    // a dateless (standing) departure has no seats to count: the company decides on each request
+    if (jdbc.sql("SELECT departure_date IS NULL FROM tour_departures WHERE id = :d").param("d", departureId).query(Boolean.class).optional().orElse(false)) return;
     String bookable = " WHERE id = :d AND status = 'OPEN' AND departure_date >= current_date AND capacity - held - confirmed >= :s";
     boolean free = confirmedImmediately
         ? jdbc.sql("UPDATE tour_departures SET confirmed = confirmed + :s, updated_at = now()" + bookable).param("s", seats).param("d", departureId).update() > 0

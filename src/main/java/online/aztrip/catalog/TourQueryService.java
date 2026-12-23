@@ -69,12 +69,13 @@ public class TourQueryService {
     q.whereIf(p.durationMax(), "t.duration_days <= :dmax", "dmax");
     if (Boolean.TRUE.equals(p.discount())) q.where("t.discount_percent > 0");
     if (p.dateFrom() != null || p.dateTo() != null || p.travelers() != null) {
-      StringBuilder dep = new StringBuilder("EXISTS (SELECT 1 FROM tour_departures d WHERE d.tour_id = t.id AND d.status = 'OPEN' AND d.departure_date >= current_date");
+      // a dateless tour matches any dates and any party size: the customer sends a request and the company answers
+      StringBuilder dep = new StringBuilder("EXISTS (SELECT 1 FROM tour_departures d WHERE d.tour_id = t.id AND d.status = 'OPEN' AND (d.departure_date IS NULL OR (d.departure_date >= current_date");
       if (p.dateFrom() != null) { dep.append(" AND d.departure_date >= :dfrom"); q.param("dfrom", p.dateFrom()); }
       // "to" is the day the traveller wants to be back by, so the whole trip has to fit, not only its first day
       if (p.dateTo() != null) { dep.append(" AND COALESCE(d.return_date, d.departure_date + (GREATEST(COALESCE(t.duration_days, 1), 1) - 1)::int) <= :dto"); q.param("dto", p.dateTo()); }
       if (p.travelers() != null) { dep.append(" AND d.capacity - d.held - d.confirmed >= :pax"); q.param("pax", p.travelers()); }
-      q.where(dep.append(")").toString());
+      q.where(dep.append(")))").toString());
     }
     String order = SORTS.getOrDefault(p.sort() == null ? "relevance" : p.sort(), SORTS.get("relevance"));
     return q.page(jdbc, Paging.of(p.page(), p.size()), order, CARD);
@@ -149,7 +150,7 @@ public class TourQueryService {
     jdbc.sql("SELECT p.departure_id, p.room_option_id, p.passenger_type, p.amount FROM departure_prices p JOIN tour_departures d ON d.id = p.departure_id WHERE d.tour_id = :t").param("t", id)
         .query((rs, n) -> { prices.computeIfAbsent(rs.getObject(1, UUID.class), k -> new ArrayList<>()).add(new PriceRow(rs.getObject(2, UUID.class), rs.getString(3), rs.getBigDecimal(4))); return 0; }).list();
     List<PublicDeparture> departures = jdbc.sql(
-            "SELECT id, departure_date, return_date, capacity - held - confirmed AS free FROM tour_departures WHERE tour_id = :t AND status = 'OPEN' AND departure_date >= current_date ORDER BY departure_date")
+            "SELECT id, departure_date, return_date, CASE WHEN departure_date IS NULL THEN 100000 ELSE capacity - held - confirmed END AS free FROM tour_departures WHERE tour_id = :t AND status = 'OPEN' AND (departure_date IS NULL OR departure_date >= current_date) ORDER BY departure_date NULLS FIRST")
         .param("t", id).query((rs, n) -> new PublicDeparture(rs.getObject(1, UUID.class), rs.getObject(2, LocalDate.class), rs.getObject(3, LocalDate.class), rs.getInt(4), prices.getOrDefault(rs.getObject(1, UUID.class), List.of()))).list();
     return new TourDetail(h.id(), h.slug(), h.title(), h.summary(), h.description(), h.category(), h.categoryCode(), h.countryId(), h.country(), h.cityId(), h.city(), h.origin(), h.departurePoint(), h.days(), h.nights(),
         h.currency(), h.priceMode(), h.discount(), h.hotel(), h.stars(), h.meal(), h.flight(), h.baggage(), h.transferIncl(), h.transferInfo(), h.payTerms(), h.cancelTerms(), h.status(), h.price(), h.oldPrice(),

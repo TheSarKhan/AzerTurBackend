@@ -19,9 +19,9 @@ public class TourProjection {
     jdbc.sql(
             """
             WITH open_deps AS (
-              SELECT d.id, d.departure_date, d.capacity - d.held - d.confirmed AS free
+              SELECT d.id, d.departure_date, CASE WHEN d.departure_date IS NULL THEN 100000 ELSE d.capacity - d.held - d.confirmed END AS free
               FROM tour_departures d
-              WHERE d.tour_id = :t AND d.status = 'OPEN' AND d.departure_date >= current_date
+              WHERE d.tour_id = :t AND d.status = 'OPEN' AND (d.departure_date IS NULL OR d.departure_date >= current_date)
             ), prices AS (
               SELECT min(p.amount) AS base
               FROM departure_prices p JOIN open_deps o ON o.id = p.departure_id
@@ -44,7 +44,7 @@ public class TourProjection {
             UPDATE tours t SET status = CASE
                 WHEN t.status IN ('PUBLISHED','SOLD_OUT','EXPIRED') AND t.next_departure IS NULL
                      AND EXISTS (SELECT 1 FROM tour_departures d WHERE d.tour_id = t.id AND d.status = 'OPEN' AND d.departure_date >= current_date) THEN 'SOLD_OUT'
-                WHEN t.status IN ('PUBLISHED','SOLD_OUT') AND t.next_departure IS NULL THEN 'EXPIRED'
+                WHEN t.status IN ('PUBLISHED','SOLD_OUT') AND t.next_departure IS NULL AND t.seats_available = 0 THEN 'EXPIRED'
                 WHEN t.status IN ('PUBLISHED','SOLD_OUT') AND t.seats_available = 0 THEN 'SOLD_OUT'
                 WHEN t.status IN ('SOLD_OUT','EXPIRED') AND t.seats_available > 0 AND t.unreviewed_changes = false THEN 'PUBLISHED'
                 ELSE t.status END
